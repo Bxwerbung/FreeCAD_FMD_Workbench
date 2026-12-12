@@ -1,0 +1,26 @@
+# MeineWerkbank – Projektnotizen
+
+## Arbeitsweise mit Florentin
+- Antworten auf Deutsch.
+- Kein Code schreiben, solange Florentin nicht ausdrücklich darum bittet. Erst erklären, dann auf Wunsch programmieren.
+- Tests als Code-Dateien anlegen, nicht über die FreeCAD-Konsole.
+
+## Projekt
+- Eigene FreeCAD-Werkbank "Meine Werkbank" (Mod-Ordner im FreeCAD-Benutzerverzeichnis).
+- `InitGui.py`: Werkbank-Registrierung (Klasse `FDM`, Anzeigename "FDM"), `Activated()` / `Deactivated()` sind die Stellen für Ein- und Ausblenden von Oberflächen.
+- `FDMGui.py`: Befehle (z. B. `MeineWerkbank_Hallo`).
+- `FDMPlate.py`: Raster der Druckplatte als reine Grafik in der 3D-Ansicht, Maße vom im Panel gewählten Drucker.
+- `FDMPanel.py`: Seitenleiste mit Drucker-, Düsen- und Prozessauswahl.
+- `fdm_models/`: Datenmodelle, je JSON-Datei ein Modul (`printer.py`, `filament.py`, `process.py`), gemeinsame Prüf-Hilfen in `common.py`. Name `fdm_models` statt `models`, weil alle Mod-Ordner im selben Python-Suchpfad liegen.
+- `FDM_jsons/`: alle JSON-Dateien: `printer.json`, `filaments.json` (eine Liste), `process.json` (OrcaSlicer-Profile Ender 3 V3 SE), `lang/` (Übersetzungen).
+- Tests in `tests/`, Start mit `freecadcmd.exe tests\<datei>.py`.
+- `freecad_docs/`: Kopien wichtiger Dokumente aus dem FreeCAD-Quellcode (Repo-Clone unter `C:\MyPrograms\projects\ProgramingProjects\freeCAD_Coppy\freecad`).
+
+## Ziel in Arbeit
+- Druckplatte (Slicer-Stil), deren Maße aus einer JSON-Datei kommen.
+- Die Funktion nimmt den JSON-Pfad als Parameter, damit Tests eigene Testdateien nutzen können und die echte Benutzerkonfiguration unberührt bleibt.
+- Geplant: echte JSON-Datei außerhalb des Mod-Ordners, da Updates den Ordner ersetzen können.
+
+## Umgebung
+- FreeCAD 1.1 installiert unter `C:\Program Files\FreeCAD 1.1`, Kommandozeilen-Programm: `bin\freecadcmd.exe`.
+- Die Python-Module (`FreeCAD`, `Part`) gibt es nur innerhalb von FreeCAD. Tests müssen darüber laufen.
