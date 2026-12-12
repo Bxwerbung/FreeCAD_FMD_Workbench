@@ -1,0 +1,27 @@
+"""Whole-object selection for models on build plates.
+
+The FDM workbench positions and rotates models, so clicking a face, edge or vertex of a
+model link selects the whole link instead of the sub-element.
+"""
+import FDMJob
+
+
+def _is_model_link(obj):
+    return obj is not None and obj.TypeId == "App::Link" and FDMJob.plate_of(obj) is not None
+
+
+def whole_object(doc, obj_name, sub):
+    """Selection to use instead of (obj_name, sub), or None if nothing needs to change.
+
+    sub is FreeCAD's sub-name: an optional object path ending in an element, e.g. "Face3"
+    or "Pad.Face3" or "Body.Pad.Edge2". Returns (obj_name, sub_up_to_the_link).
+    """
+    if not sub or sub.endswith("."):
+        return None  # already a whole object, no element picked
+    path = sub.split(".")[:-1]  # drop the element name
+    names = [obj_name] + path
+    for i, name in enumerate(names):
+        if _is_model_link(doc.getObject(name)):
+            # keep the path down to the link so FreeCAD still knows where it sits in the tree
+            return obj_name, "".join(n + "." for n in names[1:i + 1])
+    return None
