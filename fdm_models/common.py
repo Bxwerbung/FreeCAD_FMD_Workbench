@@ -77,3 +77,12 @@ def read_json(path):
     except (OSError, ValueError) as e:
         warn(f"{os.path.basename(path)} nicht lesbar ({e})")
         return None
+
+
+def write_json(path, data):
+    """Erst in eine Nebendatei schreiben, dann austauschen: ein Absturz mittendrin lässt die alte Datei heil."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)

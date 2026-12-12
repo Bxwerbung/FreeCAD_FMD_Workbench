@@ -44,4 +44,16 @@ with tempfile.TemporaryDirectory() as d:
     path = write(d, "f.json", {"filaments": [{"name": "A", "type": "PLA"}, {"type": "PETG"}]})
     assert [f.name for f in fdm_models.load_filaments(path)] == ["A", "filaments[1]"]
 
+    # Speichern und wieder laden ergibt dieselben Profile, Ganzzahlen bleiben Ganzzahlen
+    path = os.path.join(d, "save.json")
+    original = fdm_models.load_processes()
+    original[0].speed.travel_speed = 123.5
+    original[0].strength.wall_loops = 4
+    fdm_models.save_processes(original, path)
+    again = fdm_models.load_processes(path)
+    assert again == original, (again, original)
+    with open(path, encoding="utf-8") as f:
+        assert '"wall_loops": 4,' in f.read()
+    assert not os.path.exists(path + ".tmp")
+
 print("test_models: ok")

@@ -112,9 +112,80 @@ def _printer_page(index):
 
 
 def _process_page(index):
+    """Oben die Kategorien als Reiter, darunter Profil-Auswahl und nur die Felder der gewählten Kategorie."""
     processes = fdm_models.load_processes()
-    return _selector_page(tr("panel.process"), [p.name for p in processes], index,
-                          lambda i: _process_view(processes[i]))
+    sections = [name for name, _ in processes[0].sections()]
+
+    page = QtWidgets.QWidget()
+    layout = QtWidgets.QVBoxLayout(page)
+    tabs = QtWidgets.QTabBar()
+    tabs.setExpanding(False)
+    tabs.setUsesScrollButtons(True)  # schmale Leiste: Pfeile statt abgeschnittener Reiter
+    for name in sections:
+        tabs.addTab(tr("process." + name))
+    layout.addWidget(tabs)
+
+    layout.addWidget(QtWidgets.QLabel(tr("panel.process")))
+    box = QtWidgets.QComboBox()
+    box.addItems([p.name for p in processes])
+    layout.addWidget(box)
+    holder = QtWidgets.QVBoxLayout()
+    layout.addLayout(holder)
+    layout.addStretch()
+
+    def show(*_):
+        old = holder.takeAt(0)
+        if old is not None:
+            old.widget().deleteLater()
+        i = box.currentIndex()
+        holder.addWidget(_section_form(processes[i], sections[tabs.currentIndex()],
+                                       lambda: fdm_models.save_processes(processes)))
+        page.setProperty("index", i)
+
+    box.setCurrentIndex(min(index, len(processes) - 1))
+    box.currentIndexChanged.connect(show)
+    tabs.currentChanged.connect(show)
+    show()
+    return page
+
+
+def _section_form(process, section, save):
+    """Eingabefelder einer Kategorie; jede Änderung geht ins Profil und wird sofort mit save() gespeichert."""
+    obj = getattr(process, section)
+    form_widget = QtWidgets.QWidget()
+    form = QtWidgets.QFormLayout(form_widget)
+    form.setContentsMargins(0, 0, 0, 0)
+    for key, value in dict(process.sections())[section].items():
+        unit = fdm_models.UNITS.get(key, "")
+        def store(v, k=key):
+            setattr(obj, k, v)
+            save()
+        if isinstance(value, bool):  # vor int prüfen: bool ist in Python auch ein int
+            editor = QtWidgets.QCheckBox()
+            editor.setChecked(value)
+            editor.toggled.connect(store)
+        elif isinstance(value, int):
+            editor = QtWidgets.QSpinBox()
+            editor.setRange(0, 10000)
+            editor.setValue(value)
+            editor.valueChanged.connect(store)
+        elif isinstance(value, float):
+            editor = QtWidgets.QDoubleSpinBox()
+            editor.setDecimals(2 if unit == "mm" else 1)
+            editor.setRange(0, 100000)
+            editor.setValue(value)
+            editor.valueChanged.connect(store)
+        else:
+            editor = QtWidgets.QComboBox()
+            editor.setEditable(True)  # auch Werte außerhalb der Liste erlaubt
+            editor.addItems(fdm_models.OPTIONS.get(key, []))
+            editor.setCurrentText(value)
+            editor.currentTextChanged.connect(store)
+        if unit:
+            editor.setSuffix(" " + unit)
+        # shortcut: Schlüssel werden als OrcaSlicer-Namen angezeigt, nicht übersetzt
+        form.addRow(key, editor)
+    return form_widget
 
 
 def _nozzle_grid(printer, filaments):
@@ -134,21 +205,6 @@ def _nozzle_grid(printer, filaments):
         box_layout.addRow(tr("panel.color"), color_button)
         nozzle_grid.add_box(box)
     return nozzle_grid
-
-
-def _process_view(process):
-    """Je Abschnitt eine Box mit den Werten des Profils (nur Anzeige)."""
-    view = QtWidgets.QWidget()
-    view_layout = QtWidgets.QVBoxLayout(view)
-    view_layout.setContentsMargins(0, 0, 0, 0)
-    for section, values in process.sections():
-        box = QtWidgets.QGroupBox(tr("process." + section))
-        form = QtWidgets.QFormLayout(box)
-        for key, value in values.items():
-            # shortcut: Schlüssel werden als OrcaSlicer-Namen angezeigt, nicht übersetzt
-            form.addRow(key, QtWidgets.QLabel(str(value)))
-        view_layout.addWidget(box)
-    return view
 
 
 # Schlüssel -> (Titel-Schlüssel in lang/*.json, Seitenbauer)

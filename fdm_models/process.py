@@ -3,9 +3,9 @@
 Schlüsselnamen wie in OrcaSlicer; Standardwerte = OrcaSlicer "0.20mm Standard @Creality Ender3V3SE 0.4".
 """
 import os
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 
-from .common import JSON_DIR, check_keys, defaults, get_bool, get_list, get_num, get_str, read_json, warn
+from .common import JSON_DIR, check_keys, defaults, get_bool, get_list, get_num, get_str, read_json, warn, write_json
 
 PROCESS_JSON = os.path.join(JSON_DIR, "process.json")
 
@@ -79,6 +79,35 @@ class Others(_Section):
     spiral_mode: bool = False
 
 
+# Einheit je Schlüssel; Schlüssel ohne Eintrag sind Anzahlen, Texte oder Schalter
+UNITS = {
+    "layer_height": "mm",
+    "initial_layer_print_height": "mm",
+    "line_width": "mm",
+    "initial_layer_line_width": "mm",
+    "sparse_infill_density": "%",
+    "initial_layer_speed": "mm/s",
+    "outer_wall_speed": "mm/s",
+    "inner_wall_speed": "mm/s",
+    "sparse_infill_speed": "mm/s",
+    "travel_speed": "mm/s",
+    "default_acceleration": "mm/s²",
+    "support_threshold_angle": "°",
+    "prime_tower_width": "mm",
+    "brim_width": "mm",
+}
+
+# Auswahlwerte für Textfelder, wie OrcaSlicer sie schreibt
+# shortcut: Listen aus dem Gedächtnis, nicht mit OrcaSlicer abgeglichen; die Felder bleiben deshalb frei editierbar
+OPTIONS = {
+    "seam_position": ["aligned", "nearest", "back", "random"],
+    "ironing_type": ["no ironing", "top", "topmost", "solid"],
+    "sparse_infill_pattern": ["crosshatch", "grid", "gyroid", "honeycomb", "line", "rectilinear",
+                              "triangles", "cubic", "adaptivecubic", "lightning", "concentric"],
+    "support_type": ["normal(auto)", "tree(auto)", "normal(manual)", "tree(manual)"],
+    "brim_type": ["no_brim", "auto_brim", "outer_only", "inner_only", "outer_and_inner"],
+}
+
 # Abschnittsname in der JSON -> Klasse; Reihenfolge = Reihenfolge im Panel
 SECTIONS = {
     "quality": Quality,
@@ -136,3 +165,7 @@ def load_processes(json_path=PROCESS_JSON) -> list[Process]:
         warn("process.json: Standardprofil wird genutzt")
         return [Process()]
     return [Process.from_dict(p, f"processes[{i}]") for i, p in enumerate(items)]
+
+
+def save_processes(processes, json_path=PROCESS_JSON):
+    write_json(json_path, {"processes": [asdict(p) for p in processes]})
