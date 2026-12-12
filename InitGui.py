@@ -18,14 +18,18 @@ class FDM(Workbench):
     def Activated(self):
         import FDMPlate
         import FDMPanel
+        import FDMJob
         FDMPlate.show_plate()
         FDMPanel.show_panel()
+        FDMJob.hide_sources()  # only the links on the build plates are visible in this workbench
 
     def Deactivated(self):
         import FDMPlate
         import FDMPanel
+        import FDMJob
         FDMPlate.hide_plate()
         FDMPanel.hide_panel()
+        FDMJob.show_sources()
 
     def GetClassName(self):
         return "Gui::PythonWorkbench"

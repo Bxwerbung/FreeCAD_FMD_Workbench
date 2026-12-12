@@ -89,6 +89,8 @@ class FDMAddModelCommand:
             return
         for source in sources:
             FDMJob.add_model(plate, source)
+        if Gui.activeWorkbench().name() == "FDM":
+            FDMJob.hide_sources()  # the new originals as well, like on activating the workbench
         doc.recompute()
 
 
