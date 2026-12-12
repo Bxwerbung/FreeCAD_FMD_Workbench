@@ -79,6 +79,23 @@ try:
     FDMJob.hide_sources()
     FDMJob.show_sources()
     assert cyl.Visibility is False and box.Visibility is True
+
+    # auto-drop: after moving or rotating, the lowest point is back on Z = 0
+    def zmin(obj):
+        return Part.getShape(obj).BoundBox.ZMin
+
+    drop = FDMJob.add_model(plate1, box)  # 10 mm cube
+    FDMJob.install_auto_drop()
+    try:
+        FDMJob.set_auto_drop(drop, True)
+        drop.Placement = FreeCAD.Placement(FreeCAD.Vector(5, 6, 30), FreeCAD.Rotation(0, 45, 0))
+        assert abs(zmin(drop)) < 1e-6, zmin(drop)
+        assert (drop.Placement.Base.x, drop.Placement.Base.y) == (5, 6)  # only the height changes
+        FDMJob.set_auto_drop(drop, False)
+        drop.Placement = FreeCAD.Placement(FreeCAD.Vector(0, 0, 30), FreeCAD.Rotation())
+        assert abs(zmin(drop) - 30) < 1e-6  # switched off: stays where it was put
+    finally:
+        FDMJob.uninstall_auto_drop()
 finally:
     FreeCAD.closeDocument(doc.Name)
 

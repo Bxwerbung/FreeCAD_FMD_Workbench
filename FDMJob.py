@@ -118,6 +118,50 @@ def center_on_plate(link):
                                        FreeCAD.Rotation())
 
 
+def drop_to_plate(link):
+    """Move link up or down so its lowest point lies on the plate (Z = 0); X, Y and rotation stay."""
+    import Part
+    box = Part.getShape(link).BoundBox
+    if box.isValid() and abs(box.ZMin) > 1e-6:  # tolerance also stops the observer from re-triggering itself
+        placement = link.Placement
+        placement.Base.z -= box.ZMin
+        link.Placement = placement
+
+
+def set_auto_drop(link, on):
+    """Switch auto-drop for one model; stored on the link so it is saved with the document."""
+    if not hasattr(link, "AutoDrop"):
+        link.addProperty("App::PropertyBool", "AutoDrop", "FDM", "Keep the lowest point on the build plate")
+    link.AutoDrop = on
+    if on:
+        drop_to_plate(link)
+
+
+class _AutoDropObserver:
+    """Drops models with AutoDrop back onto the plate whenever they are moved or rotated."""
+
+    def slotChangedObject(self, obj, prop):
+        if prop == "Placement" and getattr(obj, "AutoDrop", False):
+            drop_to_plate(obj)
+
+
+_auto_drop_observer = None
+
+
+def install_auto_drop():
+    global _auto_drop_observer
+    if _auto_drop_observer is None:
+        _auto_drop_observer = _AutoDropObserver()
+        FreeCAD.addDocumentObserver(_auto_drop_observer)
+
+
+def uninstall_auto_drop():
+    global _auto_drop_observer
+    if _auto_drop_observer is not None:
+        FreeCAD.removeDocumentObserver(_auto_drop_observer)
+        _auto_drop_observer = None
+
+
 def model_sources(job):
     """Originals referenced by the links on all build plates."""
     return [link.LinkedObject
