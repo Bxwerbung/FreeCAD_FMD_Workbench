@@ -12,8 +12,8 @@ class FDM(Workbench):
     Icon = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "MeineWerkbank", "icon.png")
 
     def Initialize(self):
-        self.appendToolbar("FDM", ["FDM_NewJob", "MeineWerkbank_Hallo"])
-        self.appendMenu("FDM", ["FDM_NewJob", "MeineWerkbank_Hallo", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess"])
+        self.appendToolbar("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "MeineWerkbank_Hallo"])
+        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "MeineWerkbank_Hallo", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess"])
 
     def Activated(self):
         import FDMPlate

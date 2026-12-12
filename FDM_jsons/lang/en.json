@@ -8,7 +8,7 @@
   "cmd.hallo.menu": "test_name",
   "cmd.hallo.tooltip": "Test command of the workbench",
   "cmd.newjob.menu": "FDM new Job",
-  "cmd.newjob.tooltip": "Creates an FDM job with folders",
+  "cmd.newjob.tooltip": "Creates an FDM job with the first build plate",
   "panel.process": "Process",
   "process.quality": "Quality",
   "process.strength": "Strength",
@@ -20,5 +20,10 @@
   "cmd.show_printer.menu": "Show Printer Presets",
   "cmd.show_printer.tooltip": "Shows the Printer Presets panel again",
   "cmd.show_process.menu": "Show Process Settings",
-  "cmd.show_process.tooltip": "Shows the Process Settings panel again"
+  "cmd.show_process.tooltip": "Shows the Process Settings panel again",
+  "cmd.addplate.menu": "New Build Plate",
+  "cmd.addplate.tooltip": "Adds another build plate to the FDM job",
+  "cmd.addmodel.menu": "Model to Build Plate",
+  "cmd.addmodel.tooltip": "Places the selected objects as references on a build plate; the selected plate or else the first",
+  "msg.no_model": "No suitable object selected: it needs a shape and must not be part of the FDM job itself."
 }

@@ -3,6 +3,7 @@ import os
 import FreeCAD
 import FreeCADGui as Gui
 
+import FDMJob
 from FDMi18n import tr
 
 ICON_PATH = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "MeineWerkbank", "icon.png")
@@ -41,9 +42,6 @@ class HalloCommand:
 
 
 class FDMNewJobCommand:
-    # (interner Name, Anzeigename)
-    SUBFOLDERS = (("Platte", "Platte"), ("Modelle", "Modelle"), ("Filamente", "Filamente"), ("Qualitaet", "Qualität"))
-
     def GetResources(self):
         return {"MenuText": tr("cmd.newjob.menu"), "ToolTip": tr("cmd.newjob.tooltip")}
 
@@ -52,17 +50,45 @@ class FDMNewJobCommand:
 
     def Activated(self):
         doc = FreeCAD.ActiveDocument or FreeCAD.newDocument("FDM")
-        job = doc.getObject("FDM_Job")
-        if job is None:
-            job = doc.addObject("App::DocumentObjectGroupPython", "FDM_Job")
-            job.Label = "FDM Job"
-            job.ViewObject.Proxy = FDMJobViewProvider()
-        # fehlende Unterordner nachtragen, vorhandene bleiben unverändert
-        for name, label in self.SUBFOLDERS:
-            if doc.getObject("FDM_" + name) is None:
-                sub = doc.addObject("App::DocumentObjectGroup", "FDM_" + name)
-                sub.Label = label
-                job.addObject(sub)
+        FDMJob.get_or_create_job(doc, FDMJobViewProvider())
+        doc.recompute()
+
+
+class FDMAddPlateCommand:
+    def GetResources(self):
+        return {"MenuText": tr("cmd.addplate.menu"), "ToolTip": tr("cmd.addplate.tooltip")}
+
+    def IsActive(self):
+        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None
+
+    def Activated(self):
+        doc = FreeCAD.ActiveDocument
+        FDMJob.add_plate(FDMJob.get_job(doc))
+        doc.recompute()
+
+
+class FDMAddModelCommand:
+    """Put the selected objects as links into a build plate's models folder.
+    Target plate: the selected plate (or something inside it), else the first one."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.addmodel.menu"), "ToolTip": tr("cmd.addmodel.tooltip")}
+
+    def IsActive(self):
+        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None and bool(Gui.Selection.getSelection())
+
+    def Activated(self):
+        doc = FreeCAD.ActiveDocument
+        job = FDMJob.get_job(doc)
+        selection = Gui.Selection.getSelection()
+        chosen = [FDMJob.plate_of(o) for o in selection if FDMJob.plate_of(o)]
+        plate = chosen[0] if chosen else FDMJob.plates(job)[0]
+        sources = [o for o in selection if FDMJob.can_be_model(o, job)]
+        if not sources:
+            FreeCAD.Console.PrintWarning("FDM: " + tr("msg.no_model") + "\n")
+            return
+        for source in sources:
+            FDMJob.add_model(plate, source)
         doc.recompute()
 
 
@@ -86,6 +112,8 @@ class ShowPanelCommand:
 
 Gui.addCommand("MeineWerkbank_Hallo", HalloCommand())
 Gui.addCommand("FDM_NewJob", FDMNewJobCommand())
+Gui.addCommand("FDM_AddPlate", FDMAddPlateCommand())
+Gui.addCommand("FDM_AddModel", FDMAddModelCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
 
@@ -93,6 +121,8 @@ Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"
 COMMAND_KEYS = {
     "MeineWerkbank_Hallo": "cmd.hallo",
     "FDM_NewJob": "cmd.newjob",
+    "FDM_AddPlate": "cmd.addplate",
+    "FDM_AddModel": "cmd.addmodel",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",
 }

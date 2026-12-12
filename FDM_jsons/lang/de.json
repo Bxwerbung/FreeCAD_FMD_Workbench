@@ -8,7 +8,7 @@
   "cmd.hallo.menu": "test_name",
   "cmd.hallo.tooltip": "Testbefehl der Werkbank",
   "cmd.newjob.menu": "FDM new Job",
-  "cmd.newjob.tooltip": "Legt einen FDM-Job mit Ordnern an",
+  "cmd.newjob.tooltip": "Legt einen FDM-Job mit der ersten Druckplatte an",
   "panel.process": "Prozess",
   "process.quality": "Qualität",
   "process.strength": "Festigkeit",
@@ -20,5 +20,10 @@
   "cmd.show_printer.menu": "Printer Presets anzeigen",
   "cmd.show_printer.tooltip": "Blendet die Leiste Printer Presets wieder ein",
   "cmd.show_process.menu": "Prozess-Einstellungen anzeigen",
-  "cmd.show_process.tooltip": "Blendet die Leiste Prozess-Einstellungen wieder ein"
+  "cmd.show_process.tooltip": "Blendet die Leiste Prozess-Einstellungen wieder ein",
+  "cmd.addplate.menu": "Neue Druckplatte",
+  "cmd.addplate.tooltip": "Fügt dem FDM-Job eine weitere Druckplatte hinzu",
+  "cmd.addmodel.menu": "Modell auf Druckplatte",
+  "cmd.addmodel.tooltip": "Legt die gewählten Objekte als Verweis auf eine Druckplatte; mitgewählte Platte oder sonst die erste",
+  "msg.no_model": "Kein passendes Objekt gewählt: Es braucht eine Form und darf nicht selbst zum FDM-Job gehören."
 }
