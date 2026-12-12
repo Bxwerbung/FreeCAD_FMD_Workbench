@@ -1,0 +1,70 @@
+import FreeCADGui as Gui
+from pivy import coin
+
+import fdm_models
+
+GRID_STEP = 10  # mm zwischen den Rasterlinien
+
+_node = None   # Grafik-Knoten in der Ansicht, kein Dokument-Objekt
+_view = None   # Ansicht, an die der Knoten gehängt wurde
+_size = None   # (Breite, Tiefe) des im Panel gewählten Druckers; None = erster Drucker aus FDM_jsons/printer.json
+
+def load_dimensions():
+    """Breite und Tiefe des ersten Druckers, solange im Panel noch keiner gewählt wurde."""
+    dims = fdm_models.load_printers()[0].dimensions
+    return dims.width, dims.depth
+
+def _grid(w, d):
+    # Rasterlinien parallel zur X- und Y-Achse, zentriert im Ursprung, Höhe Z = 0
+    points, counts = [], []
+    for i in range(int(w // GRID_STEP) + 1):
+        x = -w / 2 + i * GRID_STEP
+        points += [(x, -d / 2, 0), (x, d / 2, 0)]
+        counts.append(2)
+    for i in range(int(d // GRID_STEP) + 1):
+        y = -d / 2 + i * GRID_STEP
+        points += [(-w / 2, y, 0), (w / 2, y, 0)]
+        counts.append(2)
+    return points, counts
+
+def _build_node(w, d):
+    points, counts = _grid(w, d)
+    color = coin.SoBaseColor()
+    color.rgb.setValue(0.6, 0.6, 0.6)
+    coords = coin.SoCoordinate3()
+    coords.point.setValues(0, len(points), points)
+    lines = coin.SoLineSet()
+    lines.numVertices.setValues(0, len(counts), counts)
+    sep = coin.SoSeparator()
+    sep.addChild(color)
+    sep.addChild(coords)
+    sep.addChild(lines)
+    return sep
+
+def show_plate():
+    global _node, _view
+    if _node is not None or Gui.ActiveDocument is None:
+        return
+    _view = Gui.ActiveDocument.ActiveView
+    w, d = _size or load_dimensions()
+    _node = _build_node(w, d)
+    _view.getSceneGraph().addChild(_node)
+
+def hide_plate():
+    global _node, _view
+    if _node is None:
+        return
+    try:
+        _view.getSceneGraph().removeChild(_node)
+    except Exception:
+        pass  # Ansicht wurde inzwischen geschlossen
+    _node = None
+    _view = None
+
+def set_size(w, d):
+    """Plattenmaße des gewählten Druckers setzen; eine sichtbare Platte wird sofort neu gezeichnet."""
+    global _size
+    _size = (w, d)
+    if _node is not None:
+        hide_plate()
+        show_plate()
