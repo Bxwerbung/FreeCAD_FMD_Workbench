@@ -38,6 +38,17 @@ try:
     doc.recompute()
     assert abs(Part.getShape(link).BoundBox.XLength - 42) < 1e-6
 
+    # a model is placed centred on the plate and resting on it, wherever the original sits
+    moved = doc.addObject("Part::Box", "Moved")
+    moved.Length, moved.Width, moved.Height = 20, 10, 5
+    moved.Placement.Base = FreeCAD.Vector(100, -50, 30)
+    doc.recompute()
+    moved_link = FDMJob.add_model(plate1, moved)
+    doc.recompute()
+    bb = Part.getShape(moved_link).BoundBox
+    assert abs(bb.Center.x) < 1e-6 and abs(bb.Center.y) < 1e-6 and abs(bb.ZMin) < 1e-6, bb
+    assert moved.Placement.Base == FreeCAD.Vector(100, -50, 30)  # the original is not moved
+
     # plate lookup and exclusion of job objects
     assert FDMJob.plate_of(link) is plate2
     assert FDMJob.plate_of(FDMJob.models_folder(plate1)) is plate1
@@ -46,7 +57,7 @@ try:
     assert not FDMJob.can_be_model(plate1, job)
 
     # hiding: originals of links get hidden and shown again
-    assert FDMJob.model_sources(job) == [box]
+    assert set(FDMJob.model_sources(job)) == {box, moved}
     FDMJob.hide_sources()
     assert box.Visibility is False
     FDMJob.show_sources()

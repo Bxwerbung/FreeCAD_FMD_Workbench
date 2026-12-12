@@ -80,7 +80,20 @@ def add_model(plate, source):
     link.setLink(source)
     link.Label = source.Label
     models_folder(plate).addObject(link)
+    center_on_plate(link)
     return link
+
+
+def center_on_plate(link):
+    """Move the link so its bounding box is centred in XY on the plate origin and rests on Z = 0.
+    The plate is drawn centred on the origin (FDMPlate), so the origin is the plate centre."""
+    import Part
+    link.Placement = FreeCAD.Placement()  # start from the original's own geometry
+    box = Part.getShape(link).BoundBox
+    if not box.isValid():
+        return  # empty shape, nothing to centre
+    link.Placement = FreeCAD.Placement(FreeCAD.Vector(-box.Center.x, -box.Center.y, -box.ZMin),
+                                       FreeCAD.Rotation())
 
 
 def model_sources(job):
