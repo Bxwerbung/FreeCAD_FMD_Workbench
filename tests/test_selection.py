@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import FreeCAD
 
 import FDMJob
-from FDMSelection import whole_object
+from FDMSelection import model_link, whole_object
 
 doc = FreeCAD.newDocument("FDMSelectionTest")
 try:
@@ -35,6 +35,13 @@ try:
     # objects that are not model links keep sub-element selection
     assert whole_object(doc, other.Name, "Face1") is None
     assert whole_object(doc, box.Name, "Face1") is None  # the original itself
+
+    # unresolved picks as FreeCAD reports them from the 3D view: top object is the job
+    path = plate.Name + "." + FDMJob.models_folder(plate).Name + "." + link.Name + "."
+    assert model_link(doc, job.Name, path + "Face3") is link
+    assert model_link(doc, job.Name, path) is link  # whole link selected
+    assert model_link(doc, link.Name, "") is link  # picked in the tree
+    assert model_link(doc, other.Name, "Face1") is None
 finally:
     FreeCAD.closeDocument(doc.Name)
 

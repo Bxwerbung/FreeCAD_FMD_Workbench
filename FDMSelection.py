@@ -10,6 +10,12 @@ def _is_model_link(obj):
     return obj is not None and obj.TypeId == "App::Link" and FDMJob.plate_of(obj) is not None
 
 
+def model_link(doc, obj_name, sub):
+    """Model link on a build plate that the unresolved pick (obj_name, sub) lies in, else None."""
+    names = [obj_name] + sub.split(".")[:-1]  # drop the element name (or the empty end of "Link.")
+    return next((o for o in map(doc.getObject, names) if _is_model_link(o)), None)
+
+
 def whole_object(doc, obj_name, sub):
     """Selection to use instead of (obj_name, sub), or None if nothing needs to change.
 
@@ -55,7 +61,7 @@ def install():
     if _observer is None:
         import FreeCADGui as Gui
         _observer = _Observer()
-        Gui.Selection.addObserver(_observer)
+        Gui.Selection.addObserver(_observer, 0)  # 0 = unresolved: the default reports the original, not the link
 
 
 def uninstall():

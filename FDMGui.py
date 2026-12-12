@@ -152,7 +152,13 @@ class FDMAddModelCommand:
 def selected_models():
     """Selected model links on build plates (whole objects, see FDMSelection)."""
     import FDMSelection
-    return [o for o in Gui.Selection.getSelection() if FDMSelection._is_model_link(o)]
+    links = []
+    for sel in Gui.Selection.getSelectionEx("", 0):  # 0 = unresolved, see FDMSelection.install
+        for sub in sel.SubElementNames or [""]:
+            link = FDMSelection.model_link(sel.Document, sel.ObjectName, sub)
+            if link is not None and link not in links:
+                links.append(link)
+    return links
 
 
 class FDMAutoDropCommand:
