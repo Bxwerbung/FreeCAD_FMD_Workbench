@@ -1,0 +1,50 @@
+# Start: "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_job.py
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import FreeCAD
+import Part
+
+import FDMJob
+
+doc = FreeCAD.newDocument("FDMJobTest")
+try:
+    # a new job has exactly one build plate with a models folder
+    job = FDMJob.get_or_create_job(doc)
+    assert [p.Label for p in FDMJob.plates(job)] == ["Druckplatte 1"]
+    plate1 = FDMJob.plates(job)[0]
+    assert FDMJob.models_folder(plate1).Label == "Modelle"
+
+    # calling again creates nothing twice
+    assert FDMJob.get_or_create_job(doc) is job and len(FDMJob.plates(job)) == 1
+
+    plate2 = FDMJob.add_plate(job)
+    assert plate2.Label == "Druckplatte 2"
+
+    # model as link: the original stays outside the job
+    box = doc.addObject("Part::Box", "Box")
+    doc.recompute()
+    assert FDMJob.can_be_model(box, job)
+    link = FDMJob.add_model(plate2, box)
+    doc.recompute()
+    assert link in FDMJob.models_folder(plate2).Group
+    assert box not in FDMJob.models_folder(plate2).Group
+    # the same original can go onto more plates even though a link already points at it
+    assert FDMJob.can_be_model(box, job)
+
+    # a change to the original shows up in the link
+    box.Length = 42
+    doc.recompute()
+    assert abs(Part.getShape(link).BoundBox.XLength - 42) < 1e-6
+
+    # plate lookup and exclusion of job objects
+    assert FDMJob.plate_of(link) is plate2
+    assert FDMJob.plate_of(FDMJob.models_folder(plate1)) is plate1
+    assert FDMJob.plate_of(box) is None
+    assert not FDMJob.can_be_model(link, job)
+    assert not FDMJob.can_be_model(plate1, job)
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
+print("test_job: ok")
