@@ -69,6 +69,12 @@ class FDMPlateViewProvider:
         set_active_plate(None if active_plate() is plate else plate)
         return True
 
+    def updateData(self, obj, prop):
+        # keep the grid text in step when the active plate is renamed
+        if prop == "Label" and active_plate() is obj:
+            import FDMPlate
+            FDMPlate.set_label(FDMJob.plate_caption(obj))
+
     # no state to store; see FDMJobViewProvider
     def dumps(self):
         return None
