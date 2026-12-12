@@ -7,6 +7,7 @@ GRID_STEP = 10  # mm zwischen den Rasterlinien
 
 _node = None   # Grafik-Knoten in der Ansicht, kein Dokument-Objekt
 _view = None   # Ansicht, an die der Knoten gehängt wurde
+_label = ""   # Name und Nummer der aktiven Druckplatte, als Text unter dem Raster
 _size = None   # (Breite, Tiefe) des im Panel gewählten Druckers; None = erster Drucker aus FDM_jsons/printer.json
 
 def load_dimensions():
@@ -39,6 +40,15 @@ def _build_node(w, d):
     sep.addChild(color)
     sep.addChild(coords)
     sep.addChild(lines)
+    # text below the front edge of the plate
+    pos = coin.SoTranslation()
+    pos.translation.setValue(-w / 2, -d / 2 - 15, 0)
+    font = coin.SoFont()
+    font.size = 16
+    text = coin.SoText2()
+    text.string = _label
+    for child in (pos, font, text):
+        sep.addChild(child)
     return sep
 
 def show_plate():
@@ -65,6 +75,14 @@ def set_size(w, d):
     """Plattenmaße des gewählten Druckers setzen; eine sichtbare Platte wird sofort neu gezeichnet."""
     global _size
     _size = (w, d)
+    if _node is not None:
+        hide_plate()
+        show_plate()
+
+def set_label(text):
+    """Text below the plate grid (active plate name and number); redrawn at once if visible."""
+    global _label
+    _label = text
     if _node is not None:
         hide_plate()
         show_plate()

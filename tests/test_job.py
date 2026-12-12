@@ -21,6 +21,7 @@ try:
 
     plate2 = FDMJob.add_plate(job)
     assert plate2.Label == "Druckplatte 2"
+    assert FDMJob.plate_caption(plate2) == "Druckplatte 2 (2/2)"
 
     # model as link: the original stays outside the job
     box = doc.addObject("Part::Box", "Box")

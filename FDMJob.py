@@ -57,6 +57,12 @@ def add_plate(job, view_provider=None):
     return plate
 
 
+def plate_caption(plate):
+    """Plate label with its number among all plates of the job, e.g. "Druckplatte 2 (2/3)"."""
+    all_plates = plates(get_job(plate.Document))
+    return f"{plate.Label} ({all_plates.index(plate) + 1}/{len(all_plates)})"
+
+
 def models_folder(plate):
     return next(o for o in plate.Group if kind(o) == "Models")
 

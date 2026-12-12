@@ -48,6 +48,18 @@ def set_active_plate(plate):
     view = doc.ActiveView if doc else None
     if view is not None and hasattr(view, "setActiveObject"):
         view.setActiveObject(ACTIVE_PLATE_KEY, plate)
+    _show_active(plate)
+
+
+def _show_active(plate):
+    """Show only the models of the active plate (all of them if none is active) and name it on the grid."""
+    import FDMPlate
+    job = FDMJob.get_job(FreeCAD.ActiveDocument)
+    if job is None:
+        return
+    for p in FDMJob.plates(job):
+        FDMJob.models_folder(p).ViewObject.Visibility = plate is None or p is plate
+    FDMPlate.set_label(FDMJob.plate_caption(plate) if plate is not None else "")
 
 
 class FDMPlateViewProvider:
