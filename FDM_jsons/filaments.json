@@ -1,0 +1,16 @@
+{
+  "filaments": [
+    {
+      "name": "Creality Hyper PETG",
+      "type": "PETG",
+      "firstlayer_headbed_tmp": 80,
+      "firstlayer_nozzle_tmp": 200,
+      "shrinking_x": 100,
+      "shrinking_y": 100,
+      "filament_diameter": 1.75,
+      "density": 1.3,
+      "max_volumetric_flow": 12,
+      "price": 0
+    }
+  ]
+}

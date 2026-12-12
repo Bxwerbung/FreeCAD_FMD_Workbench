@@ -1,0 +1,68 @@
+{
+  "printers": [
+    {
+      "name": "Creator 5 Pro",
+      "company": "Flashforg",
+      "unit": "mm",
+      "origin": "center",
+      "default_nozzle": "0.4",
+      "nozzles": [
+        {
+          "name": "0.4",
+          "diameter": 0.4,
+          "loaded_filament": "Creality Hyper PETG",
+          "color": "#FF0000"
+        },
+        {
+          "name": "0.2",
+          "diameter": 0.2,
+          "loaded_filament": "",
+          "color": "#0000FF"
+        },
+        {
+          "name": "0.6",
+          "diameter": 0.6,
+          "loaded_filament": "",
+          "color": "#AA00FF"
+        },
+        {
+          "name": "0.8",
+          "diameter": 0.8,
+          "loaded_filament": "",
+          "color": "#FFFF00"
+        },
+        {
+          "name": "1.0",
+          "diameter": 1.0,
+          "loaded_filament": ""
+        }
+      ],
+      "default_filament": "Creality Hyper PETG",
+      "dimensions": {
+        "width": 256,
+        "depth": 256,
+        "height": 256
+      }
+    },
+    {
+      "name": "Ender 3 V3 SE",
+      "company": "Creality",
+      "unit": "mm",
+      "origin": "center",
+      "default_nozzle": "0.4",
+      "nozzles": [
+        {
+          "name": "0.4",
+          "diameter": 0.4,
+          "loaded_filament": "Creality Hyper PETG"
+        }
+      ],
+      "default_filament": "Creality Hyper PETG",
+      "dimensions": {
+        "width": 220,
+        "depth": 220,
+        "height": 250
+      }
+    }
+  ]
+}

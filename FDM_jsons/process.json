@@ -1,0 +1,133 @@
+{
+  "processes": [
+    {
+      "name": "0.20mm Standard @Creality Ender3V3SE 0.4",
+      "source": "OrcaSlicer main: resources/profiles/Creality/process/0.20mm Standard @Creality Ender3V3SE 0.4.json (inherits fdm_process_creality_common -> fdm_process_common)",
+      "compatible_printers": ["Creality Ender-3 V3 SE 0.4 nozzle"],
+      "quality": {
+        "layer_height": 0.2,
+        "initial_layer_print_height": 0.2,
+        "line_width": 0.46,
+        "initial_layer_line_width": 0.46,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 4,
+        "bottom_shell_layers": 4,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "crosshatch"
+      },
+      "speed": {
+        "initial_layer_speed": 30,
+        "outer_wall_speed": 60,
+        "inner_wall_speed": 90,
+        "sparse_infill_speed": 180,
+        "travel_speed": 150,
+        "default_acceleration": 2500
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "normal(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 60
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.16mm Optimal @Creality Ender3V3SE 0.4",
+      "source": "OrcaSlicer main: resources/profiles/Creality/process/0.16mm Optimal @Creality Ender3V3SE 0.4.json (inherits fdm_process_creality_common -> fdm_process_common)",
+      "compatible_printers": ["Creality Ender-3 V3 SE 0.4 nozzle"],
+      "quality": {
+        "layer_height": 0.16,
+        "initial_layer_print_height": 0.2,
+        "line_width": 0.46,
+        "initial_layer_line_width": 0.46,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 6,
+        "bottom_shell_layers": 4,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "crosshatch"
+      },
+      "speed": {
+        "initial_layer_speed": 30,
+        "outer_wall_speed": 60,
+        "inner_wall_speed": 90,
+        "sparse_infill_speed": 180,
+        "travel_speed": 150,
+        "default_acceleration": 2500
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "normal(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 60
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.12mm Fine @Creality Ender3V3SE 0.4",
+      "source": "OrcaSlicer main: resources/profiles/Creality/process/0.12mm Fine @Creality Ender3V3SE 0.4.json (inherits fdm_process_creality_common -> fdm_process_common)",
+      "compatible_printers": ["Creality Ender-3 V3 SE 0.4 nozzle"],
+      "quality": {
+        "layer_height": 0.12,
+        "initial_layer_print_height": 0.2,
+        "line_width": 0.46,
+        "initial_layer_line_width": 0.46,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 5,
+        "bottom_shell_layers": 5,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "crosshatch"
+      },
+      "speed": {
+        "initial_layer_speed": 30,
+        "outer_wall_speed": 60,
+        "inner_wall_speed": 90,
+        "sparse_infill_speed": 180,
+        "travel_speed": 150,
+        "default_acceleration": 2500
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "normal(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 60
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    }
+  ]
+}
