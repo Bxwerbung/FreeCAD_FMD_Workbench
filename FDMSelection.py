@@ -25,3 +25,42 @@ def whole_object(doc, obj_name, sub):
             # keep the path down to the link so FreeCAD still knows where it sits in the tree
             return obj_name, "".join(n + "." for n in names[1:i + 1])
     return None
+
+
+class _Observer:
+    """Replaces sub-element picks on model links with the whole link while the workbench is active."""
+
+    def addSelection(self, doc_name, obj_name, sub, pnt):
+        import FreeCAD
+        doc = FreeCAD.getDocument(doc_name)
+        target = whole_object(doc, obj_name, sub)
+        if target is None:
+            return
+        # changing the selection inside the callback re-enters the observer; do it right after
+        from PySide import QtCore
+        QtCore.QTimer.singleShot(0, lambda: _reselect(doc_name, obj_name, sub, *target))
+
+
+def _reselect(doc_name, obj_name, sub, new_obj_name, new_sub):
+    import FreeCADGui as Gui
+    Gui.Selection.removeSelection(doc_name, obj_name, sub)
+    Gui.Selection.addSelection(doc_name, new_obj_name, new_sub)
+
+
+_observer = None
+
+
+def install():
+    global _observer
+    if _observer is None:
+        import FreeCADGui as Gui
+        _observer = _Observer()
+        Gui.Selection.addObserver(_observer)
+
+
+def uninstall():
+    global _observer
+    if _observer is not None:
+        import FreeCADGui as Gui
+        Gui.Selection.removeObserver(_observer)
+        _observer = None

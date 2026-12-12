@@ -22,6 +22,8 @@ class FDM(Workbench):
         FDMPlate.show_plate()
         FDMPanel.show_panel()
         FDMJob.hide_sources()  # only the links on the build plates are visible in this workbench
+        import FDMSelection
+        FDMSelection.install()  # clicks on model links select the whole model
 
     def Deactivated(self):
         import FDMPlate
@@ -30,6 +32,8 @@ class FDM(Workbench):
         FDMPlate.hide_plate()
         FDMPanel.hide_panel()
         FDMJob.show_sources()
+        import FDMSelection
+        FDMSelection.uninstall()
 
     def GetClassName(self):
         return "Gui::PythonWorkbench"
