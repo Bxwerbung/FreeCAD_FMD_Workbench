@@ -10,6 +10,7 @@
 - `InitGui.py`: Werkbank-Registrierung (Klasse `FDM`, Anzeigename "FDM"), `Activated()` / `Deactivated()` sind die Stellen für Ein- und Ausblenden von Oberflächen.
 - `FDMGui.py`: Befehle (z. B. `MeineWerkbank_Hallo`).
 - `FDMPlate.py`: Raster der Druckplatte als reine Grafik in der 3D-Ansicht, Maße vom im Panel gewählten Drucker.
+- `FDMJob.py`: Job-Struktur im Dokument: FDM Job -> Druckplatten -> Ordner "Modelle" -> `App::Link` auf die Originale (Originale bleiben unabhängig, Änderungen kommen über den Link an).
 - `FDMPanel.py`: Seitenleiste mit Drucker-, Düsen- und Prozessauswahl.
 - `fdm_models/`: Datenmodelle, je JSON-Datei ein Modul (`printer.py`, `filament.py`, `process.py`), gemeinsame Prüf-Hilfen in `common.py`. Name `fdm_models` statt `models`, weil alle Mod-Ordner im selben Python-Suchpfad liegen.
 - `FDM_jsons/`: alle JSON-Dateien: `printer.json`, `filaments.json` (eine Liste), `process.json` (OrcaSlicer-Profile Ender 3 V3 SE), `lang/` (Übersetzungen).
