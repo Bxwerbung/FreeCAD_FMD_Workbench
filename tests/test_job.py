@@ -44,6 +44,22 @@ try:
     assert FDMJob.plate_of(box) is None
     assert not FDMJob.can_be_model(link, job)
     assert not FDMJob.can_be_model(plate1, job)
+
+    # hiding: originals of links get hidden and shown again
+    assert FDMJob.model_sources(job) == [box]
+    FDMJob.hide_sources()
+    assert box.Visibility is False
+    FDMJob.show_sources()
+    assert box.Visibility is True
+
+    # an original that was already hidden stays hidden after leaving
+    cyl = doc.addObject("Part::Cylinder", "Cyl")
+    doc.recompute()
+    FDMJob.add_model(plate1, cyl)
+    cyl.Visibility = False
+    FDMJob.hide_sources()
+    FDMJob.show_sources()
+    assert cyl.Visibility is False and box.Visibility is True
 finally:
     FreeCAD.closeDocument(doc.Name)
 

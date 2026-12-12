@@ -81,3 +81,39 @@ def add_model(plate, source):
     link.Label = source.Label
     models_folder(plate).addObject(link)
     return link
+
+
+def model_sources(job):
+    """Originals referenced by the links on all build plates."""
+    return [link.LinkedObject
+            for plate in plates(job)
+            for link in models_folder(plate).Group
+            if getattr(link, "LinkedObject", None) is not None]
+
+
+# (document name, object name) of originals hidden by hide_sources(); only these get shown again,
+# so an original the user had hidden before stays hidden
+_hidden_by_us = set()
+
+
+def hide_sources():
+    """Hide the originals of all model links in all open documents."""
+    for doc in FreeCAD.listDocuments().values():
+        job = get_job(doc)
+        if job is None:
+            continue
+        for source in model_sources(job):
+            if source.Visibility:
+                source.Visibility = False
+                _hidden_by_us.add((doc.Name, source.Name))
+
+
+def show_sources():
+    """Show again the originals that hide_sources() hid."""
+    docs = FreeCAD.listDocuments()
+    for doc_name, obj_name in _hidden_by_us:
+        doc = docs.get(doc_name)
+        obj = doc.getObject(obj_name) if doc else None
+        if obj is not None:  # document closed or object deleted in the meantime
+            obj.Visibility = True
+    _hidden_by_us.clear()
