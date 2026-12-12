@@ -24,6 +24,6 @@
   "cmd.addplate.menu": "New Build Plate",
   "cmd.addplate.tooltip": "Adds another build plate to the FDM job",
   "cmd.addmodel.menu": "Model to Build Plate",
-  "cmd.addmodel.tooltip": "Places the selected objects as references on a build plate; the selected plate or else the first",
+  "cmd.addmodel.tooltip": "Places the selected objects as references on a build plate: the selected plate, else the active one (double-click a plate), else the first",
   "msg.no_model": "No suitable object selected: it needs a shape and must not be part of the FDM job itself."
 }

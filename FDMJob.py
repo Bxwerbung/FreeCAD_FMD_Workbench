@@ -23,8 +23,9 @@ def get_job(doc):
     return doc.getObject(JOB_NAME) if doc else None
 
 
-def get_or_create_job(doc, view_provider=None):
-    """Return the job, creating it if needed; a job without plates gets the first one."""
+def get_or_create_job(doc, view_provider=None, plate_view_provider=None):
+    """Return the job, creating it if needed; a job without plates gets the first one.
+    The view providers are only used with a GUI (job icon, plate double-click)."""
     job = get_job(doc)
     if job is None:
         job = doc.addObject("App::DocumentObjectGroupPython", JOB_NAME)
@@ -32,7 +33,7 @@ def get_or_create_job(doc, view_provider=None):
         if view_provider is not None and FreeCAD.GuiUp:
             job.ViewObject.Proxy = view_provider
     if not plates(job):
-        add_plate(job)
+        add_plate(job, plate_view_provider)
     return job
 
 
@@ -40,9 +41,12 @@ def plates(job):
     return [o for o in job.Group if kind(o) == "Plate"]
 
 
-def add_plate(job):
+def add_plate(job, view_provider=None):
     doc = job.Document
-    plate = doc.addObject("App::DocumentObjectGroup", "FDM_Plate")
+    # Python group so the plate can get a view provider (double-click to activate)
+    plate = doc.addObject("App::DocumentObjectGroupPython", "FDM_Plate")
+    if view_provider is not None and FreeCAD.GuiUp:
+        plate.ViewObject.Proxy = view_provider
     plate.Label = f"Druckplatte {len(plates(job)) + 1}"
     _mark(plate, "Plate")
     models = doc.addObject("App::DocumentObjectGroup", "FDM_Models")

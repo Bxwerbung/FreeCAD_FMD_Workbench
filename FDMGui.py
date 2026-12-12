@@ -30,6 +30,41 @@ class FDMJobViewProvider:
         return None
 
 
+# key for the active build plate, like "pdbody" for the active PartDesign Body
+ACTIVE_PLATE_KEY = "fdmplate"
+
+
+def active_plate():
+    doc = Gui.ActiveDocument
+    view = doc.ActiveView if doc else None
+    if view is None or not hasattr(view, "getActiveObject"):
+        return None  # e.g. a non-3D view is in front
+    return view.getActiveObject(ACTIVE_PLATE_KEY)
+
+
+def set_active_plate(plate):
+    """Make plate the active build plate (highlighted in the tree); None clears it."""
+    doc = Gui.ActiveDocument
+    view = doc.ActiveView if doc else None
+    if view is not None and hasattr(view, "setActiveObject"):
+        view.setActiveObject(ACTIVE_PLATE_KEY, plate)
+
+
+class FDMPlateViewProvider:
+    def doubleClicked(self, vobj):
+        # toggle like a PartDesign Body: activate, or deactivate if already active
+        plate = vobj.Object
+        set_active_plate(None if active_plate() is plate else plate)
+        return True
+
+    # no state to store; see FDMJobViewProvider
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+
 class HalloCommand:
     def GetResources(self):
         return {"MenuText": tr("cmd.hallo.menu"), "ToolTip": tr("cmd.hallo.tooltip")}
@@ -50,8 +85,10 @@ class FDMNewJobCommand:
 
     def Activated(self):
         doc = FreeCAD.ActiveDocument or FreeCAD.newDocument("FDM")
-        FDMJob.get_or_create_job(doc, FDMJobViewProvider())
+        job = FDMJob.get_or_create_job(doc, FDMJobViewProvider(), FDMPlateViewProvider())
         doc.recompute()
+        if active_plate() is None:
+            set_active_plate(FDMJob.plates(job)[0])
 
 
 class FDMAddPlateCommand:
@@ -63,13 +100,14 @@ class FDMAddPlateCommand:
 
     def Activated(self):
         doc = FreeCAD.ActiveDocument
-        FDMJob.add_plate(FDMJob.get_job(doc))
+        plate = FDMJob.add_plate(FDMJob.get_job(doc), FDMPlateViewProvider())
         doc.recompute()
+        set_active_plate(plate)  # a new plate is where the next models go
 
 
 class FDMAddModelCommand:
     """Put the selected objects as links into a build plate's models folder.
-    Target plate: the selected plate (or something inside it), else the first one."""
+    Target plate: the selected plate (or something inside it), else the active one, else the first."""
 
     def GetResources(self):
         return {"MenuText": tr("cmd.addmodel.menu"), "ToolTip": tr("cmd.addmodel.tooltip")}
@@ -81,8 +119,7 @@ class FDMAddModelCommand:
         doc = FreeCAD.ActiveDocument
         job = FDMJob.get_job(doc)
         selection = Gui.Selection.getSelection()
-        chosen = [FDMJob.plate_of(o) for o in selection if FDMJob.plate_of(o)]
-        plate = chosen[0] if chosen else FDMJob.plates(job)[0]
+        plate = FDMJob.target_plate(job, selection, active_plate())
         sources = [o for o in selection if FDMJob.can_be_model(o, job)]
         if not sources:
             FreeCAD.Console.PrintWarning("FDM: " + tr("msg.no_model") + "\n")
