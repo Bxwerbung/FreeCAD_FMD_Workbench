@@ -24,6 +24,7 @@ class FDM(Workbench):
         FDMJob.hide_sources()  # only the links on the build plates are visible in this workbench
         import FDMSelection
         FDMSelection.install()  # clicks on model links select the whole model
+        FDMJob.install_auto_drop()
 
     def Deactivated(self):
         import FDMPlate
@@ -34,6 +35,12 @@ class FDM(Workbench):
         FDMJob.show_sources()
         import FDMSelection
         FDMSelection.uninstall()
+        FDMJob.uninstall_auto_drop()
+
+    def ContextMenu(self, recipient):
+        # right-click on models in the 3D view: move with FreeCAD's dragger, toggle auto-drop
+        if recipient == "View" and FDMGui.selected_models():
+            self.appendContextMenu("", ["Separator", "Std_TransformManip", "FDM_AutoDrop"])
 
     def GetClassName(self):
         return "Gui::PythonWorkbench"

@@ -149,6 +149,31 @@ class FDMAddModelCommand:
         doc.recompute()
 
 
+def selected_models():
+    """Selected model links on build plates (whole objects, see FDMSelection)."""
+    import FDMSelection
+    return [o for o in Gui.Selection.getSelection() if FDMSelection._is_model_link(o)]
+
+
+class FDMAutoDropCommand:
+    """Toggle auto-drop for the selected models: on unless all of them already have it."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.autodrop.menu"), "ToolTip": tr("cmd.autodrop.tooltip")}
+
+    def IsActive(self):
+        return bool(selected_models())
+
+    def Activated(self):
+        models = selected_models()
+        on = not all(getattr(m, "AutoDrop", False) for m in models)
+        for model in models:
+            FDMJob.set_auto_drop(model, on)
+        FreeCAD.Console.PrintMessage("FDM: " + tr("msg.autodrop_on" if on else "msg.autodrop_off") + "
+")
+        FreeCAD.ActiveDocument.recompute()
+
+
 class ShowPanelCommand:
     """Blendet eine Seitenleiste wieder ein, z. B. nachdem sie mit dem X geschlossen wurde."""
 
@@ -171,6 +196,7 @@ Gui.addCommand("MeineWerkbank_Hallo", HalloCommand())
 Gui.addCommand("FDM_NewJob", FDMNewJobCommand())
 Gui.addCommand("FDM_AddPlate", FDMAddPlateCommand())
 Gui.addCommand("FDM_AddModel", FDMAddModelCommand())
+Gui.addCommand("FDM_AutoDrop", FDMAutoDropCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
 
@@ -180,6 +206,7 @@ COMMAND_KEYS = {
     "FDM_NewJob": "cmd.newjob",
     "FDM_AddPlate": "cmd.addplate",
     "FDM_AddModel": "cmd.addmodel",
+    "FDM_AutoDrop": "cmd.autodrop",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",
 }
