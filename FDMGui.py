@@ -169,8 +169,7 @@ class FDMAutoDropCommand:
         on = not all(getattr(m, "AutoDrop", False) for m in models)
         for model in models:
             FDMJob.set_auto_drop(model, on)
-        FreeCAD.Console.PrintMessage("FDM: " + tr("msg.autodrop_on" if on else "msg.autodrop_off") + "
-")
+        FreeCAD.Console.PrintMessage("FDM: " + tr("msg.autodrop_on" if on else "msg.autodrop_off") + "\n")
         FreeCAD.ActiveDocument.recompute()
 
 
