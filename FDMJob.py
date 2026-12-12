@@ -70,6 +70,18 @@ def plate_of(obj):
     return next((o for o in _parents(obj) if kind(o) == "Plate"), None)
 
 
+def target_plate(job, selection=(), active=None):
+    """Plate to put new models on: a selected plate (or something inside it) first,
+    then the active plate, else the first plate of the job."""
+    for obj in selection:
+        plate = plate_of(obj)
+        if plate is not None:
+            return plate
+    if active is not None and active in plates(job):
+        return active
+    return plates(job)[0]
+
+
 def can_be_model(obj, job):
     """Only objects with a shape that are not themselves inside the job."""
     return hasattr(obj, "Shape") and job not in _parents(obj)

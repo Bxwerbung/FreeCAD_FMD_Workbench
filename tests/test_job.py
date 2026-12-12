@@ -49,6 +49,13 @@ try:
     assert abs(bb.Center.x) < 1e-6 and abs(bb.Center.y) < 1e-6 and abs(bb.ZMin) < 1e-6, bb
     assert moved.Placement.Base == FreeCAD.Vector(100, -50, 30)  # the original is not moved
 
+    # target plate: selection wins over the active plate, which wins over the first plate
+    assert FDMJob.target_plate(job) is plate1
+    assert FDMJob.target_plate(job, active=plate2) is plate2
+    assert FDMJob.target_plate(job, [moved_link], active=plate2) is plate1
+    assert FDMJob.target_plate(job, [box], active=plate2) is plate2  # original is not on a plate
+    assert FDMJob.target_plate(job, active=box) is plate1  # active object that is no plate is ignored
+
     # plate lookup and exclusion of job objects
     assert FDMJob.plate_of(link) is plate2
     assert FDMJob.plate_of(FDMJob.models_folder(plate1)) is plate1
