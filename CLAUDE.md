@@ -23,7 +23,7 @@
 - Geplant: echte JSON-Datei außerhalb des Mod-Ordners, da Updates den Ordner ersetzen können.
 
 ## Ideen
-- Slicer-Pipeline per adaptiver Voxelisierung (Octree, grob nach fein): `docs/slicer_pipeline.md`.
+- Slicer-Pipeline, Mischansatz: exakte Umrisse (`slice()`) für Druckwege, Octree für Analyse (Überhang, Brücke, Decken, Stützen): `docs/slicer_pipeline.md`.
 
 ## Umgebung
 - FreeCAD 1.1 installiert unter `C:\Program Files\FreeCAD 1.1`, Kommandozeilen-Programm: `bin\freecadcmd.exe`.
