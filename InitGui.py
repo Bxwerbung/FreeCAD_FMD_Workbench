@@ -39,6 +39,7 @@ class FDM(Workbench):
 
     def ContextMenu(self, recipient):
         # right-click on models in the 3D view: move with FreeCAD's dragger, toggle auto-drop
+        import FDMGui  # names imported at the top of InitGui are not visible inside methods
         if recipient == "View" and FDMGui.selected_models():
             self.appendContextMenu("", ["Separator", "Std_TransformManip", "FDM_AutoDrop"])
 

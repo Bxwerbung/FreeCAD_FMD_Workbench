@@ -103,6 +103,7 @@ def add_model(plate, source):
     link.Label = source.Label
     models_folder(plate).addObject(link)
     center_on_plate(link)
+    set_auto_drop(link, False)  # creates the property, so it can be switched in the property editor
     return link
 
 
@@ -130,7 +131,7 @@ def drop_to_plate(link):
 
 def set_auto_drop(link, on):
     """Switch auto-drop for one model; stored on the link so it is saved with the document."""
-    if not hasattr(link, "AutoDrop"):
+    if "AutoDrop" not in link.PropertiesList:
         link.addProperty("App::PropertyBool", "AutoDrop", "FDM", "Keep the lowest point on the build plate")
     link.AutoDrop = on
     if on:
@@ -141,7 +142,8 @@ class _AutoDropObserver:
     """Drops models with AutoDrop back onto the plate whenever they are moved or rotated."""
 
     def slotChangedObject(self, obj, prop):
-        if prop == "Placement" and getattr(obj, "AutoDrop", False):
+        # also on switching AutoDrop on in the property editor
+        if prop in ("Placement", "AutoDrop") and getattr(obj, "AutoDrop", False):
             drop_to_plate(obj)
 
 

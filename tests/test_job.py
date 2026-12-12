@@ -87,6 +87,10 @@ try:
     drop = FDMJob.add_model(plate1, box)  # 10 mm cube
     FDMJob.install_auto_drop()
     try:
+        assert drop.AutoDrop is False  # every new model has the switch, off by default
+        drop.Placement = FreeCAD.Placement(FreeCAD.Vector(0, 0, 20), FreeCAD.Rotation())
+        drop.AutoDrop = True  # as in the property editor
+        assert abs(zmin(drop)) < 1e-6, zmin(drop)
         FDMJob.set_auto_drop(drop, True)
         drop.Placement = FreeCAD.Placement(FreeCAD.Vector(5, 6, 30), FreeCAD.Rotation(0, 45, 0))
         assert abs(zmin(drop)) < 1e-6, zmin(drop)
