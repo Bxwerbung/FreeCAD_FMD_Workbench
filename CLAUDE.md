@@ -22,6 +22,9 @@
 - Die Funktion nimmt den JSON-Pfad als Parameter, damit Tests eigene Testdateien nutzen können und die echte Benutzerkonfiguration unberührt bleibt.
 - Geplant: echte JSON-Datei außerhalb des Mod-Ordners, da Updates den Ordner ersetzen können.
 
+## Ideen
+- Slicer-Pipeline per adaptiver Voxelisierung (Octree, grob nach fein): `docs/slicer_pipeline.md`.
+
 ## Umgebung
 - FreeCAD 1.1 installiert unter `C:\Program Files\FreeCAD 1.1`, Kommandozeilen-Programm: `bin\freecadcmd.exe`.
 - Die Python-Module (`FreeCAD`, `Part`) gibt es nur innerhalb von FreeCAD. Tests müssen darüber laufen.
