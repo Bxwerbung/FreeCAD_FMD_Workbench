@@ -22,13 +22,13 @@ class Grid:
     ny: int
 
 
-def segments_of(wires):
-    """Contour segments as an (n, 4) array x0, y0, x1, y1 of closed polygon wires."""
-    rows = []
-    for wire in wires:
-        pts = [(v.Point.x, v.Point.y) for v in wire.OrderedVertexes]
-        rows += [(*pts[i], *pts[(i + 1) % len(pts)]) for i in range(len(pts))]
-    return np.array(rows, dtype=float).reshape(-1, 4)
+def segments_of(wires, rings=None):
+    """Contour segments as an (n, 4) array x0, y0, x1, y1; from the (m, 2) point rings the slicer keeps
+    (fast), else read from closed polygon wires."""
+    if rings is None:
+        rings = [np.array([(v.Point.x, v.Point.y) for v in w.OrderedVertexes]) for w in wires]
+    parts = [np.hstack([r, np.roll(r, -1, axis=0)]) for r in rings if len(r)]
+    return np.vstack(parts) if parts else np.zeros((0, 4))
 
 
 def make_grid(layers, cell):
@@ -43,13 +43,14 @@ def make_grid(layers, cell):
     return Grid(x0, y0, cell, nx, ny)
 
 
-def rasterize(wires, grid):
-    """Boolean raster [row, column] of the layer: cell centres inside (even-odd, so holes and islands
-    work) plus every cell a contour passes through (conservative: thin walls are not lost)."""
-    mask = np.zeros((grid.ny, grid.nx), dtype=bool)
-    segs = segments_of(wires)
+def rasterize(wires, grid, rings=None, strict=False):
+    """Boolean raster [row, column] of the layer. Default (conservative, for overhangs): cell centres
+    inside (even-odd, so holes and islands work) plus every cell a contour passes through, so thin walls
+    are not lost. strict=True (for skins): only inside cells the contour does not touch."""
+    inside = np.zeros((grid.ny, grid.nx), dtype=bool)
+    segs = segments_of(wires, rings)
     if not len(segs):
-        return mask
+        return inside
     ax, ay, bx, by = segs.T
     centres_x = grid.x0 + (np.arange(grid.nx) + 0.5) * grid.cell
     for row in range(grid.ny):
@@ -58,18 +59,39 @@ def rasterize(wires, grid):
         if not hit.any():
             continue
         xs = np.sort(ax[hit] + (y - ay[hit]) * (bx[hit] - ax[hit]) / (by[hit] - ay[hit]))
-        mask[row] = np.searchsorted(xs, centres_x) % 2 == 1  # odd number of crossings to the left
-    # cells touched by the contour: sample every segment at half a cell
-    lengths = np.hypot(bx - ax, by - ay)
-    steps = np.maximum(1, np.ceil(lengths / (grid.cell / 2)).astype(int))
-    t = np.concatenate([np.linspace(0, 1, s + 1) for s in steps])
+        inside[row] = np.searchsorted(xs, centres_x) % 2 == 1  # odd number of crossings to the left
+    # cells touched by the contour: sample every segment at half a cell, all segments at once
+    steps = np.maximum(1, np.ceil(np.hypot(bx - ax, by - ay) / (grid.cell / 2)).astype(int))
     seg = np.repeat(np.arange(len(segs)), steps + 1)
-    px = ax[seg] + t * (bx - ax)[seg]
-    py = ay[seg] + t * (by - ay)[seg]
-    cols = np.clip(((px - grid.x0) / grid.cell).astype(int), 0, grid.nx - 1)
-    rows = np.clip(((py - grid.y0) / grid.cell).astype(int), 0, grid.ny - 1)
-    mask[rows, cols] = True
-    return mask
+    first = np.repeat(np.cumsum(steps + 1) - (steps + 1), steps + 1)
+    t = (np.arange(len(seg)) - first) / steps[seg]
+    cols = np.clip(((ax[seg] + t * (bx - ax)[seg] - grid.x0) / grid.cell).astype(int), 0, grid.nx - 1)
+    rows = np.clip(((ay[seg] + t * (by - ay)[seg] - grid.y0) / grid.cell).astype(int), 0, grid.ny - 1)
+    touched = np.zeros_like(inside)
+    touched[rows, cols] = True
+    return inside & ~touched if strict else inside | touched
+
+
+class Rasters:
+    """Both rasters of every layer, built once on first use; only the most recent ones are kept,
+    so a large bed with many layers does not fill the memory."""
+
+    def __init__(self, layers, cell, keep=16):
+        self.layers = layers
+        self.grid = make_grid(layers, cell)
+        self.keep = keep
+        self._cache = {}
+
+    def get(self, i):
+        """(conservative, strict) raster of layer i; empty rasters outside the layer range."""
+        if i not in self._cache:
+            layer = self.layers[i] if 0 <= i < len(self.layers) else None
+            wires = layer.wires if layer is not None else []
+            rings = layer.rings if layer is not None and layer.rings else None
+            self._cache[i] = (rasterize(wires, self.grid, rings), rasterize(wires, self.grid, rings, strict=True))
+            if len(self._cache) > self.keep:
+                del self._cache[next(iter(self._cache))]  # oldest first
+        return self._cache[i]
 
 
 def _bridge_angle(below, rows, cols):
@@ -154,16 +176,17 @@ def mask_to_region(mask, grid, z, row0=0, col0=0):
     return shape if not shape.isNull() and shape.Faces else None
 
 
-def analyse(layers, threshold_angle, cell):
+def analyse(layers, threshold_angle, rasters):
     """Per layer: (overhang region or None, [(bridge region, angle)]).
     A voxel overhangs when the layer below has no material within height / tan(threshold_angle)
     (OrcaSlicer's support_threshold_angle); it floats when nothing is right below it. A floating group
     that rests on material on two opposite sides is a bridge and needs no support."""
-    grid = make_grid(layers, cell)
+    grid = rasters.grid
+    cell = grid.cell if grid is not None else 0
     result = []
     below = None
     for i, layer in enumerate(layers):
-        here = rasterize(layer.wires, grid) if grid is not None else None
+        here = rasters.get(i)[0] if grid is not None else None
         if below is None or here is None:
             result.append((None, []))
             below = here

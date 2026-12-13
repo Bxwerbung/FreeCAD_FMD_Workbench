@@ -21,6 +21,7 @@ class Layer:
     z: float           # top of the layer, where the nozzle prints
     height: float      # layer thickness
     wires: list = field(default_factory=list)  # closed Part.Wire contours (outer boundaries and holes)
+    rings: list = field(default_factory=list)  # the same contours as (n, 2) numpy point arrays (fast rasters)
     walls: list = field(default_factory=list)  # walls[k] = wires of wall loop k; walls[0] is the outer wall
     inner: object = None  # Part face(s) left inside the walls, for infill and skins (stage 4); None = empty
     solid: object = None   # part of inner printed solid (top and bottom skins)
@@ -87,9 +88,10 @@ def simplify_ring(xy, tol=RESOLUTION):
 
 
 def contours(mesh, z):
-    """Closed contours of mesh in the plane at height z, as Part wires; open polylines are dropped."""
+    """Closed contours of mesh in the plane at height z: (Part wires, (n, 2) point arrays).
+    Open polylines are dropped."""
     import Part
-    wires = []
+    wires, rings = [], []
     for points in mesh.crossSections([((0, 0, z), (0, 0, 1))], 1e-6, True)[0]:
         if len(points) < 3 or points[0].distanceToPoint(points[-1]) > CLOSE_TOLERANCE:
             continue  # open: the mesh has a hole here (not watertight)
@@ -100,7 +102,8 @@ def contours(mesh, z):
         # mesh points are float32: put them exactly on z, or Path.Area treats the contour as non-planar
         flat = [FreeCAD.Vector(x, y, z) for x, y in ring]
         wires.append(Part.makePolygon(flat + flat[:1]))
-    return wires
+        rings.append(ring)
+    return wires, rings
 
 
 def region(wires):
@@ -157,7 +160,8 @@ def slice_plate(plate, quality):
     for i, top in enumerate(layer_tops(mesh.BoundBox.ZMax, quality.layer_height, first)):
         height = first if i == 0 else quality.layer_height
         # cut in the middle of the layer: never exactly on a flat top or bottom face
-        layers.append(Layer(top, height, contours(mesh, top - height / 2)))
+        wires, rings = contours(mesh, top - height / 2)
+        layers.append(Layer(top, height, wires, rings))
     return layers
 
 
@@ -168,8 +172,12 @@ def slice_process(plate, process):
               for i in range(len(layers))]
     for layer, width in zip(layers, widths):
         make_walls(layer, process.strength.wall_loops, width)
-    split_infill(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers)
-    find_overhangs(layers, process.support.support_threshold_angle, process.quality.line_width)
+    import FDMOctree
+    # voxels of half a line width: finer than anything the nozzle can print separately
+    rasters = FDMOctree.Rasters(layers, process.quality.line_width / 2,
+                                keep=process.strength.top_shell_layers + process.strength.bottom_shell_layers + 4)
+    split_infill(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers, rasters)
+    find_overhangs(layers, process.support.support_threshold_angle, rasters)
     for i, (layer, width) in enumerate(zip(layers, widths)):
         make_infill(layer, i, process.strength, width)
     if process.support.enable_support:
@@ -203,25 +211,30 @@ def boolean(a, b, op):
     return _faces(area.getShape())
 
 
-def split_infill(layers, top_layers, bottom_layers):
+def split_infill(layers, top_layers, bottom_layers, rasters):
     """Split every layer's inner area into solid (skins) and sparse infill.
     A spot is solid when one of the next top_layers above or bottom_layers below has no material there
-    (OrcaSlicer: discover_vertical_shells); beyond the first and last layer there is none."""
-    regions = [region(layer.wires) for layer in layers]
+    (OrcaSlicer: discover_vertical_shells); beyond the first and last layer there is none.
+    Decided on the voxel rasters (an AND of the neighbours, 2 Area operations per layer instead of 9);
+    strict rasters count contour cells as empty, so near a boundary the spot rather becomes solid."""
+    import FDMOctree
+    grid = rasters.grid
     for i, layer in enumerate(layers):
-        covered = layer.inner
-        z = layer.z - layer.height / 2  # height of this layer's contours; Area only combines coplanar shapes
+        layer.sparse = layer.solid = layer.top = None
+        if layer.inner is None or grid is None:
+            continue
+        z = layer.z - layer.height / 2
+        covered = rasters.get(i)[1].copy()
         for j in [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]:
-            other = regions[j] if 0 <= j < len(layers) else None
-            if other is not None:
-                other = other.translated(FreeCAD.Vector(0, 0, z - other.BoundBox.ZMin))
-            covered = boolean(covered, other, AREA_INTERSECTION)
-            if covered is None:
+            covered &= rasters.get(j)[1]
+            if not covered.any():
                 break
-        layer.sparse = covered
-        layer.solid = boolean(layer.inner, covered, AREA_DIFFERENCE)
-        above = _at(regions[i + 1], z) if i + 1 < len(layers) else None
-        layer.top = boolean(layer.inner, above, AREA_DIFFERENCE)
+        covered_region = FDMOctree.mask_to_region(covered, grid, z)
+        layer.sparse = boolean(layer.inner, covered_region, AREA_INTERSECTION)
+        layer.solid = boolean(layer.inner, covered_region, AREA_DIFFERENCE)
+        uncovered = rasters.get(i)[0] & ~rasters.get(i + 1)[1]  # nothing (surely) above: visible top
+        if uncovered.any():
+            layer.top = boolean(layer.inner, FDMOctree.mask_to_region(uncovered, grid, z), AREA_INTERSECTION)
     return layers
 
 
@@ -247,11 +260,10 @@ def fill(face, mode, density, width, angle):
     return list(lines.Wires)
 
 
-def find_overhangs(layers, threshold_angle, line_width):
+def find_overhangs(layers, threshold_angle, rasters):
     """Stage 5: fill layer.overhang and layer.bridges from the voxel analysis (FDMOctree)."""
     import FDMOctree
-    # cells of half a line width: finer than anything the nozzle can print separately
-    analysis = FDMOctree.analyse(layers, threshold_angle, line_width / 2)
+    analysis = FDMOctree.analyse(layers, threshold_angle, rasters)
     for layer, (overhang, bridges) in zip(layers, analysis):
         layer.overhang = overhang
         layer.bridges = []
