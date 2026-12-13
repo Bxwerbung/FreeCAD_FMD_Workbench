@@ -1,8 +1,8 @@
 """Filamente aus FDM_jsons/filaments.json."""
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
-from .common import JSON_DIR, check_keys, defaults, get_list, get_num, get_str, read_json
+from .common import JSON_DIR, check_keys, defaults, get_list, get_num, get_str, read_json, write_json
 
 FILAMENTS_JSON = os.path.join(JSON_DIR, "filaments.json")
 
@@ -50,3 +50,7 @@ class Filament:
 def load_filaments(json_path=FILAMENTS_JSON) -> list[Filament]:
     items = get_list(read_json(json_path), "filaments", "filaments.json")
     return [Filament.from_dict(f, f"filaments[{i}]") for i, f in enumerate(items)]
+
+
+def save_filaments(filaments, json_path=FILAMENTS_JSON):
+    write_json(json_path, {"filaments": [asdict(f) for f in filaments]})

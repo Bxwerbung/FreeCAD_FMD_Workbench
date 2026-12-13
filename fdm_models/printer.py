@@ -1,8 +1,8 @@
 """Drucker, Düsen und Plattenmaße aus FDM_jsons/printer.json."""
 import os
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
-from .common import JSON_DIR, check_keys, defaults, get_list, get_num, get_str, read_json, warn
+from .common import JSON_DIR, check_keys, defaults, get_list, get_num, get_str, read_json, warn, write_json
 
 PRINTER_JSON = os.path.join(JSON_DIR, "printer.json")
 
@@ -113,3 +113,7 @@ def load_printers(json_path=PRINTER_JSON) -> list[Printer]:
         warn("printer.json: Standarddrucker wird genutzt")
         items = [{}]
     return [Printer.from_dict(p, f"printers[{i}]") for i, p in enumerate(items)]
+
+
+def save_printers(printers, json_path=PRINTER_JSON):
+    write_json(json_path, {"printers": [asdict(p) for p in printers]})

@@ -68,4 +68,16 @@ with tempfile.TemporaryDirectory() as d:
         assert '"wall_loops": 4,' in f.read()
     assert not os.path.exists(path + ".tmp")
 
+    # Drucker und Filamente: speichern und wieder laden ergibt dieselben Presets
+    printers = fdm_models.load_printers()
+    printers[0].dimensions.width = 300.0
+    printers[0].nozzles[0].color = "#123456"
+    fdm_models.save_printers(printers, path)
+    assert fdm_models.load_printers(path) == printers
+    filaments = fdm_models.load_filaments()
+    filaments[0].price = 25.5
+    fdm_models.save_filaments(filaments, path)
+    assert fdm_models.load_filaments(path) == filaments
+    assert not os.path.exists(path + ".tmp")
+
 print("test_models: ok")
