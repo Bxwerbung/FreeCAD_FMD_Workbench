@@ -256,6 +256,84 @@ def _slice_settings():
     return printer, process, filament
 
 
+# --- toolbar: stage view and auto/manual mode ---
+PARAMS = "User parameter:BaseApp/Preferences/Mod/FDM"
+MODES = ["auto", "manual"]
+VIEW_STAGES = {"cut": "cut", "sliced": "paths", "gcode": "gcode"}  # view -> FDMPipeline stage
+_boxes = {}  # "View"/"Mode" -> QComboBox in the FDM toolbar
+_box_actions = []  # toolbar actions of the boxes, removed again on Deactivated
+
+
+def _choices():
+    import FDMPlate
+    return {"View": FDMPlate.VIEWS, "Mode": MODES}
+
+
+def setting(key):
+    """Stored choice of the toolbar box key ("View", "Mode")."""
+    values = _choices()[key]
+    value = FreeCAD.ParamGet(PARAMS).GetString(key, values[0])
+    return value if value in values else values[0]
+
+
+def _chosen(key, index):
+    FreeCAD.ParamGet(PARAMS).SetString(key, _choices()[key][index])
+    if key == "View":
+        show_stage_view()
+
+
+def install_toolbar_boxes():
+    """View and mode boxes at the end of the FDM toolbar."""
+    from PySide import QtWidgets
+    bar = Gui.getMainWindow().findChild(QtWidgets.QToolBar, "FDM")
+    if bar is None or _boxes:
+        return
+    for key, values in _choices().items():
+        box = QtWidgets.QComboBox()
+        # shortcut: texts are set once, a language change shows them after the next workbench switch
+        box.addItems([tr(f"{key.lower()}.{v}") for v in values])
+        box.setCurrentIndex(values.index(setting(key)))
+        box.currentIndexChanged.connect(lambda i, k=key: _chosen(k, i))
+        _boxes[key] = box
+        _box_actions.append((bar, bar.addWidget(box)))
+
+
+def uninstall_toolbar_boxes():
+    for bar, action in _box_actions:
+        bar.removeAction(action)
+    _box_actions.clear()
+    _boxes.clear()
+
+
+def set_view(name):
+    """Choose view name in the box (stored) and show it."""
+    box = _boxes.get("View")
+    if box is not None:
+        box.blockSignals(True)
+        box.setCurrentIndex(_choices()["View"].index(name))
+        box.blockSignals(False)
+    FreeCAD.ParamGet(PARAMS).SetString("View", name)
+    show_stage_view()
+
+
+def show_stage_view():
+    """Show the chosen view with the cached result of the target plate; empty if not computed yet."""
+    import FDMGcode
+    import FDMPipeline
+    import FDMPlate
+    name = setting("View")
+    job = FDMJob.get_job(FreeCAD.ActiveDocument)
+    if name == "model" or job is None:
+        FDMPlate.show_view("model")
+        return
+    plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+    printer, process, filament = _slice_settings()
+    result = FDMPipeline.results.get(plate.Name, {}).get(VIEW_STAGES[name])
+    if result is None:
+        FreeCAD.Console.PrintMessage("FDM: " + tr("msg.slice_first", plate=plate.Label) + "\n")
+    FDMPlate.show_view(name, result, process.quality.line_width, FDMGcode.origin_offset(printer))
+
+
 class FDMExportGcodeCommand:
     """Slice the target plate and save it as a G-code file."""
 

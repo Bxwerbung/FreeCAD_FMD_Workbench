@@ -47,5 +47,12 @@
   "progress.skins": "top and bottom skins",
   "progress.overhangs": "overhangs and bridges",
   "progress.infill": "infill",
-  "progress.support": "support"
+  "progress.support": "support",
+  "view.model": "Model",
+  "view.cut": "Boolean pattern",
+  "view.sliced": "Sliced",
+  "view.gcode": "G-code preview",
+  "mode.auto": "Auto",
+  "mode.manual": "Manual",
+  "msg.slice_first": "{plate}: not computed yet, slice first"
 }

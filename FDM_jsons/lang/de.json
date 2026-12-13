@@ -47,5 +47,12 @@
   "progress.skins": "Deck- und Bodenschichten",
   "progress.overhangs": "Überhänge und Brücken",
   "progress.infill": "Infill",
-  "progress.support": "Stützen"
+  "progress.support": "Stützen",
+  "view.model": "Modell",
+  "view.cut": "Boolisch-Pattern",
+  "view.sliced": "Sliced",
+  "view.gcode": "G-Code-Vorschau",
+  "mode.auto": "Auto",
+  "mode.manual": "Manuell",
+  "msg.slice_first": "{plate}: noch nicht gerechnet, erst slicen"
 }

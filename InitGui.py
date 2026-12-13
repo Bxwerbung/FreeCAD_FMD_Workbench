@@ -27,6 +27,7 @@ class FDM(Workbench):
         FDMJob.install_auto_drop()
         import FDMGui  # names imported at the top of InitGui are not visible inside methods
         FDMGui.install_edit_observer()
+        FDMGui.install_toolbar_boxes()
         import FDMPipeline
         FDMPipeline.install_observer()
 
@@ -43,6 +44,7 @@ class FDM(Workbench):
         FDMJob.uninstall_auto_drop()
         import FDMGui
         FDMGui.uninstall_edit_observer()
+        FDMGui.uninstall_toolbar_boxes()
         import FDMPipeline
         FDMPipeline.uninstall_observer()
 
