@@ -64,5 +64,6 @@
   "stage.infill": "Infill",
   "stage.support": "Stützen",
   "stage.paths": "Skirt, Brim und Ironing",
-  "stage.gcode": "G-Code"
+  "stage.gcode": "G-Code",
+  "stage.edit": "Bereichsänderungen"
 }

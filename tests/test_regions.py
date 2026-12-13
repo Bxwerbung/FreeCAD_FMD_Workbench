@@ -1,0 +1,72 @@
+# Start: "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_regions.py
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import FreeCAD
+
+import FDMJob
+import FDMPipeline
+import FDMSlicer
+from fdm_models.filament import Filament
+from fdm_models.printer import Printer
+from fdm_models.process import Process
+
+doc = FreeCAD.newDocument("FDMRegionsTest")
+path = os.path.join(tempfile.mkdtemp(), "regions.FCStd")
+try:
+    plate = FDMJob.plates(FDMJob.get_or_create_job(doc))[0]
+    box = doc.addObject("Part::Box", "Box")  # 10 mm cube at the origin
+    doc.recompute()
+    FDMJob.add_model(plate, box)
+    doc.recompute()
+    settings = (Printer(), Process(), Filament())
+    FDMPipeline.install_observer()
+
+    # layer 25 is in the middle: its inside is sparse infill
+    cut = FDMPipeline.run(plate, "edit", settings)
+    middle = cut[25]
+    kinds = [k for k, _, _ in FDMSlicer.layer_regions(middle)]
+    assert kinds == ["sparse"], kinds
+    c = middle.sparse.Faces[0].CenterOfMass
+    assert FDMSlicer.region_at(middle, c.x, c.y, "sparse") == 0
+    assert FDMSlicer.region_at(middle, c.x, c.y, "solid") is None
+    assert FDMSlicer.region_at(middle, 100, 100, "sparse") is None
+    sparse_paths = [k for _, k in FDMPipeline.run(plate, "paths", settings)[25].paths]
+    assert "solid_infill" not in sparse_paths and "sparse_infill" in sparse_paths
+
+    # sparse -> solid: the edit stage moves the region, cut stays, infill becomes solid
+    FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "solid"}])
+    assert "cut" in FDMPipeline.results[plate.Name] and "edit" not in FDMPipeline.results[plate.Name]
+    edited = FDMPipeline.run(plate, "edit", settings)[25]
+    assert edited.sparse is None and edited.solid is not None
+    assert FDMPipeline.results[plate.Name]["cut"][25].sparse is not None  # cut layers untouched
+    kinds = {k for _, k in FDMPipeline.run(plate, "paths", settings)[25].paths}
+    assert kinds == {"solid_infill"}, kinds
+
+    # own density: sparse region with 50 % gets more lines than the default 15 %
+    FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "density": 50}])
+    dense = FDMPipeline.run(plate, "paths", settings)[25]
+    assert dense.custom and dense.custom[0][1] == 50
+    length = lambda layer: sum(w.Length for w, k in layer.paths if k == "sparse_infill")
+    assert length(dense) > 2 * length(FDMPipeline.results[plate.Name]["paths"][24]), "denser infill expected"
+
+    # sparse -> bridge with a print angle
+    FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "bridge",
+                                         "angle": 30.0}])
+    bridged = FDMPipeline.run(plate, "edit", settings)[25]
+    assert [a for _, a in bridged.bridges] == [30.0]
+
+    # overrides survive save and load
+    doc.saveAs(path)
+    FreeCAD.closeDocument(doc.Name)
+    doc = FreeCAD.openDocument(path)
+    plate = FDMJob.plates(FDMJob.get_job(doc))[0]
+    assert FDMJob.region_overrides(plate)[0]["kind"] == "bridge"
+finally:
+    FDMPipeline.uninstall_observer()
+    FDMPipeline.invalidate()
+    FreeCAD.closeDocument(doc.Name)
+
+print("test_regions: ok")

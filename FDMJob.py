@@ -77,6 +77,20 @@ def _parents(obj):
         obj = obj.getParentGroup()
 
 
+def region_overrides(plate):
+    """Region overrides of a plate (FDMSlicer.apply_overrides), stored as JSON in the document."""
+    import json
+    return json.loads(getattr(plate, "RegionOverrides", "") or "[]")
+
+
+def set_region_overrides(plate, overrides):
+    import json
+    if not hasattr(plate, "RegionOverrides"):
+        plate.addProperty("App::PropertyString", "RegionOverrides", "FDM", "Regions changed by hand (JSON)")
+        plate.setEditorMode("RegionOverrides", 2)  # hidden: edited in the region panel
+    plate.RegionOverrides = json.dumps(overrides)
+
+
 def plate_of(obj):
     """Build plate obj belongs to (the plate, its models folder or a link inside), else None."""
     return next((o for o in _parents(obj) if kind(o) == "Plate"), None)

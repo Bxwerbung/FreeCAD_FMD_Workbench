@@ -64,5 +64,6 @@
   "stage.infill": "infill",
   "stage.support": "support",
   "stage.paths": "skirt, brim and ironing",
-  "stage.gcode": "G-code"
+  "stage.gcode": "G-code",
+  "stage.edit": "region changes"
 }

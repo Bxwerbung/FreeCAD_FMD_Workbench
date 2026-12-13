@@ -72,7 +72,7 @@ class FDMPlateViewProvider:
     def updateData(self, obj, prop):
         import FDMPipeline
         if prop not in FDMPipeline.NO_EFFECT and not prop.startswith("_"):
-            FDMPipeline.invalidate(obj)
+            FDMPipeline.invalidate(obj, FDMPipeline.PROP_STAGE.get(prop))
         # keep the grid text in step when the active plate is renamed
         if prop == "Label" and active_plate() is obj:
             import FDMPlate
@@ -292,9 +292,9 @@ def _slice_settings():
 # --- toolbar: stage view and auto/manual mode ---
 PARAMS = "User parameter:BaseApp/Preferences/Mod/FDM"
 MODES = ["auto", "manual"]
-VIEW_STAGES = {"cut": "cut", "sliced": "paths", "gcode": "gcode"}  # view -> last FDMPipeline stage it shows
+VIEW_STAGES = {"cut": "edit", "sliced": "paths", "gcode": "gcode"}  # view -> last FDMPipeline stage it shows
 # fine stage -> view that shows it; layers/walls/cut have no paths yet beyond the walls, the cut view fits them
-STAGE_VIEW = {"layers": "cut", "walls": "cut", "cut": "cut", "infill": "sliced", "support": "sliced",
+STAGE_VIEW = {"layers": "cut", "walls": "cut", "cut": "cut", "edit": "cut", "infill": "sliced", "support": "sliced",
               "paths": "sliced", "gcode": "gcode"}
 _boxes = {}  # "View"/"Mode" -> QComboBox in the FDM toolbar
 _box_actions = []  # toolbar actions of the boxes, removed again on Deactivated

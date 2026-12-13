@@ -1,7 +1,7 @@
 """Slicer stages with a cache per build plate. No GUI.
 
-Fine stages: layers -> walls -> cut -> infill -> support -> paths -> gcode. "cut" ends the Boolean pattern view
-(skins, overhangs, bridges), "paths" ends the sliced view (skirt/brim, ironing); each stage adds to a copy of the
+Fine stages: layers -> walls -> cut -> edit -> infill -> support -> paths -> gcode. "cut" makes skins, overhangs and
+bridges, "edit" applies the region overrides of the plate and ends the Boolean pattern view, "paths" ends the sliced view (skirt/brim, ironing); each stage adds to a copy of the
 layers of the stage before, so every cached stage keeps its own state.
 settings = (printer, process, filament), as FDMGui._slice_settings returns them. A run with other settings than
 the cached ones drops only the stages from the earliest one a changed field affects (FIELD_STAGE).
@@ -10,8 +10,8 @@ shortcut: results only live in RAM, a reopened document is sliced again; store t
 import copy
 import dataclasses
 
-STAGES = ["layers", "walls", "cut", "infill", "support", "paths", "gcode"]
-VIEW_ENDS = ["cut", "paths", "gcode"]  # last stage of each stage view; manual Slice runs to the next of them
+STAGES = ["layers", "walls", "cut", "edit", "infill", "support", "paths", "gcode"]
+VIEW_ENDS = ["edit", "paths", "gcode"]  # last stage of each stage view; manual Slice runs to the next of them
 results = {}  # plate.Name -> {stage: result}; gcode: text, the others: list of FDMSlicer.Layer
 _used = {}    # plate.Name -> settings the cached results were made with
 
@@ -53,7 +53,13 @@ def _gcode(plate, settings, layers):
     return FDMGcode.make_gcode(layers, process, printer, filament)
 
 
-_RUN = {"layers": _layers, "walls": _slicer("cut_walls"), "cut": _slicer("cut_analyse"),
+def _edit(plate, settings, before):
+    import FDMJob
+    import FDMSlicer
+    return FDMSlicer.apply_overrides(_copy_layers(before), FDMJob.region_overrides(plate))
+
+
+_RUN = {"layers": _layers, "walls": _slicer("cut_walls"), "cut": _slicer("cut_analyse"), "edit": _edit,
         "infill": _slicer("path_infill"), "support": _slicer("path_support"), "paths": _slicer("path_extras"),
         "gcode": _gcode}
 
@@ -119,6 +125,7 @@ def invalidate(plate=None, from_stage=None):
             done.pop(stage, None)
 
 
+PROP_STAGE = {"RegionOverrides": "edit"}  # plate property -> first stage its change affects (others: all)
 NO_EFFECT = {"Visibility", "Label", "Label2"}  # properties that do not change the print; views toggle Visibility
 
 
@@ -132,7 +139,7 @@ class _ModelObserver:
         for o in [obj] + obj.InListRecursive:  # InList: the links pointing at a changed original
             plate = FDMJob.plate_of(o)
             if plate is not None:
-                invalidate(plate)
+                invalidate(plate, PROP_STAGE.get(prop) if o is obj else None)
 
 
 _observer = None

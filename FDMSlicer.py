@@ -32,6 +32,7 @@ class Layer:
     support: object = None  # support region printed in this layer (stage 6)
     top: object = None  # part of inner with nothing above it: the visible top surface (ironing)
     pre: list = field(default_factory=list)  # (wire, kind) printed before the walls: skirt, brim (stage 7)
+    custom: list = field(default_factory=list)  # (face, density %, pattern): sparse regions with own settings
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -373,7 +374,72 @@ def make_infill(layer, index, strength, width):
     layer.paths += [(w, "solid_infill") for w in fill(getattr(layer, "solid", None), POCKET_ZIGZAG, 1.0, width, 45 + turn)]
     layer.paths += [(w, "sparse_infill") for w in fill(getattr(layer, "sparse", None), mode,
                                                          strength.sparse_infill_density / 100, width, sparse_angle)]
+    for face, density, pattern in layer.custom:  # region overrides (apply_overrides)
+        mode, alternate = PATTERNS.get(pattern, (POCKET_ZIGZAG, True))
+        layer.paths += [(w, "sparse_infill") for w in fill(face, mode, density / 100, width, 45 + (turn if alternate else 0))]
     return layer
+
+
+# --- region overrides: the user changes single regions of the cut view (FDMRegions) ---
+
+INFILL_KINDS = ["sparse", "solid", "bridge"]  # infill regions can become one another
+OVERHANG_KINDS = ["overhang", "none"]         # an overhang can be told to need no support
+
+
+def layer_regions(layer):
+    """Selectable regions of a cut layer: [(kind, face, extra)]; extra = print angle of a bridge,
+    (density, pattern) of a sparse region with own settings, else None."""
+    out = []
+    for kind in ("sparse", "solid"):
+        shape = getattr(layer, kind)
+        out += [(kind, f, None) for f in (shape.Faces if shape is not None else [])]
+    out += [("sparse", f, (density, pattern)) for f, density, pattern in layer.custom]
+    out += [("bridge", f, angle) for face, angle in layer.bridges for f in face.Faces]
+    if layer.overhang is not None:
+        out += [("overhang", f, None) for f in layer.overhang.Faces]
+    return out
+
+
+def region_at(layer, x, y, kind):
+    """Index in layer_regions of the region of kind that contains (x, y), else None."""
+    for n, (k, face, _) in enumerate(layer_regions(layer)):
+        if k == kind and face.isInside(FreeCAD.Vector(x, y, face.BoundBox.ZMin), 1e-4, True):
+            return n
+    return None
+
+
+def apply_overrides(layers, overrides):
+    """Change regions as the overrides say; each override is a dict with "layer", "point" [x, y], "from" (kind
+    clicked) and optional "kind", "density", "pattern", "angle". Changes the layers in place.
+    shortcut: an override whose point no longer lies in a region of its kind (geometry changed) is skipped."""
+    for o in overrides:
+        if not 0 <= o["layer"] < len(layers):
+            continue
+        layer = layers[o["layer"]]
+        n = region_at(layer, o["point"][0], o["point"][1], o["from"])
+        if n is None:
+            continue
+        kind, face, extra = layer_regions(layer)[n]
+        # take the region out of where it is now
+        if kind == "bridge":
+            layer.bridges = [(boolean(b, face, AREA_DIFFERENCE), a) for b, a in layer.bridges]
+            layer.bridges = [(b, a) for b, a in layer.bridges if b is not None]
+        elif kind == "sparse" and isinstance(extra, tuple):
+            layer.custom = [c for c in layer.custom if c[0] is not face]
+        else:
+            setattr(layer, kind, boolean(getattr(layer, kind), face, AREA_DIFFERENCE))
+        # and put it where the override wants it
+        target = o.get("kind", kind)
+        if target == "bridge":
+            layer.bridges.append((face, o.get("angle", extra if kind == "bridge" else 0.0)))
+        elif target == "sparse" and ("density" in o or "pattern" in o or isinstance(extra, tuple)):
+            density, pattern = extra if isinstance(extra, tuple) else (None, None)
+            layer.custom.append((face, o.get("density", density if density is not None else 15.0),
+                                 o.get("pattern", pattern or "crosshatch")))
+        elif target in ("sparse", "solid", "overhang"):
+            setattr(layer, target, boolean(getattr(layer, target), face, AREA_UNION))
+        # "none": an overhang left out, so no support grows under it
+    return layers
 
 
 # --- stage 6: support ---

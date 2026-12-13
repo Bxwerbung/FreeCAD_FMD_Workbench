@@ -37,7 +37,8 @@ try:
     assert len(cut) == 50 and all(l.paths == [] for l in cut)
 
     # next stages reuse the cache: cut is not computed again, the cut layers stay without paths
-    assert FDMPipeline.next_stage(plate, settings) == "infill"  # one fine stage
+    assert FDMPipeline.next_stage(plate, settings) == "edit"  # one fine stage
+    assert FDMPipeline.next_stage(plate, settings) == "infill"
     assert calls == FINE[:4], calls
     assert FDMPipeline.next_stage(plate, settings, FDMPipeline.VIEW_ENDS) == "paths"  # up to the next view
     assert FDMPipeline.next_stage(plate, settings, FDMPipeline.VIEW_ENDS) == "gcode"
@@ -66,7 +67,7 @@ try:
     loops[1].strength.wall_loops = 3
     assert FDMPipeline.first_changed(fast, loops) == "walls"
     FDMPipeline.invalidate(plate, "support")
-    assert set(FDMPipeline.results[plate.Name]) == {"layers", "walls", "cut", "infill"}
+    assert set(FDMPipeline.results[plate.Name]) == {"layers", "walls", "cut", "edit", "infill"}
 
     # invalidate empties the cache, the next run computes again
     FDMPipeline.invalidate(plate)
