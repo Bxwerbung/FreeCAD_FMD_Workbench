@@ -12,6 +12,7 @@ PROCESS_JSON = os.path.join(JSON_DIR, "process.json")
 
 class _Section:
     """Abschnitt, dessen Felder nach dem Typ ihres Standardwerts geprüft werden."""
+    POSITIVE = ()  # numbers that must be > 0 (a 0 layer height or width divides by zero in the G-code)
 
     @classmethod
     def from_dict(cls, data, where):
@@ -22,7 +23,7 @@ class _Section:
             if isinstance(default, bool):
                 values[key] = get_bool(data, key, default, where)
             elif isinstance(default, (int, float)):
-                value = get_num(data, key, default, where, positive=False)
+                value = get_num(data, key, default, where, positive=key in cls.POSITIVE)
                 values[key] = int(value) if isinstance(default, int) else value
             else:
                 values[key] = get_str(data, key, default, where)
@@ -31,6 +32,7 @@ class _Section:
 
 @dataclass
 class Quality(_Section):
+    POSITIVE = ("layer_height", "initial_layer_print_height", "line_width", "initial_layer_line_width")
     layer_height: float = 0.2
     initial_layer_print_height: float = 0.2
     line_width: float = 0.46
@@ -50,6 +52,8 @@ class Strength(_Section):
 
 @dataclass
 class Speed(_Section):
+    POSITIVE = ("initial_layer_speed", "outer_wall_speed", "inner_wall_speed", "sparse_infill_speed",
+                "travel_speed", "default_acceleration")
     initial_layer_speed: float = 30.0  # mm/s
     outer_wall_speed: float = 60.0
     inner_wall_speed: float = 90.0

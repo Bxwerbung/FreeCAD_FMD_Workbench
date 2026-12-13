@@ -37,6 +37,18 @@ with tempfile.TemporaryDirectory() as d:
     assert p.support.enable_support is False  # 1 ist kein true/false
     assert p.speed.travel_speed == 150.0
 
+    # 0 layer height, width or speed would divide by zero in the G-code: default instead; others may be 0
+    path = write(d, "p0.json", {"processes": [{
+        "name": "Z",
+        "quality": {"initial_layer_print_height": 0.0, "line_width": -1},
+        "speed": {"outer_wall_speed": 0},
+        "others": {"skirt_loops": 0, "brim_width": 0.0},
+    }]})
+    p = fdm_models.load_processes(path)[0]
+    assert p.quality.initial_layer_print_height == 0.2 and p.quality.line_width == 0.46
+    assert p.speed.outer_wall_speed == 60.0
+    assert p.others.skirt_loops == 0 and p.others.brim_width == 0.0
+
     # fehlende Datei -> ein Standardprofil statt Absturz
     assert [x.name for x in fdm_models.load_processes(os.path.join(d, "fehlt.json"))] == ["Standard"]
 
