@@ -70,6 +70,8 @@ class FDMPlateViewProvider:
         return True
 
     def updateData(self, obj, prop):
+        import FDMPipeline
+        FDMPipeline.invalidate(obj)
         # keep the grid text in step when the active plate is renamed
         if prop == "Label" and active_plate() is obj:
             import FDMPlate

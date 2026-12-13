@@ -2,6 +2,7 @@ import FreeCADGui as Gui
 from PySide import QtCore, QtGui, QtWidgets
 
 import FDMGui
+import FDMPipeline
 import fdm_models
 import FDMPlate
 import FDMi18n
@@ -92,6 +93,7 @@ def _selector_page(label, names, index, make_view):
             old.widget().deleteLater()
         holder.addWidget(make_view(i))
         page.setProperty("index", i)
+        FDMPipeline.invalidate()  # another printer: sliced results no longer fit
 
     index = min(index, len(names) - 1)
     box.setCurrentIndex(index)
@@ -139,8 +141,9 @@ def _process_page(index):
             old.widget().deleteLater()
         i = box.currentIndex()
         holder.addWidget(_section_form(processes[i], sections[tabs.currentIndex()],
-                                       lambda: fdm_models.save_processes(processes)))
+                                       lambda: (fdm_models.save_processes(processes), FDMPipeline.invalidate())))
         page.setProperty("index", i)
+        FDMPipeline.invalidate()
 
     box.setCurrentIndex(min(index, len(processes) - 1))
     box.currentIndexChanged.connect(show)

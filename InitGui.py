@@ -27,6 +27,8 @@ class FDM(Workbench):
         FDMJob.install_auto_drop()
         import FDMGui  # names imported at the top of InitGui are not visible inside methods
         FDMGui.install_edit_observer()
+        import FDMPipeline
+        FDMPipeline.install_observer()
 
     def Deactivated(self):
         import FDMPlate
@@ -41,6 +43,8 @@ class FDM(Workbench):
         FDMJob.uninstall_auto_drop()
         import FDMGui
         FDMGui.uninstall_edit_observer()
+        import FDMPipeline
+        FDMPipeline.uninstall_observer()
 
     def ContextMenu(self, recipient):
         # right-click on models in the 3D view: move with the dragger, toggle auto-drop, centre
