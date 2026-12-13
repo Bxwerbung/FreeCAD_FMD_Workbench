@@ -164,17 +164,29 @@ def mask_loops(mask):
     return loops
 
 
-def mask_to_region(mask, grid, z, row0=0, col0=0, smooth=False):
+def mask_to_region(mask, grid, z, row0=0, col0=0):
     """Cells of mask (placed at row0, col0 of the grid) as Part face(s) at height z, or None.
     The boundary is traced directly (mask_loops): Path.Area did not unite many touching cell
-    rectangles reliably (too much area with the non-zero rule, too little with even-odd).
+    rectangles reliably (too much area with the non-zero rule, too little with even-odd)."""
+    import Path
+    wires = mask_wires(mask, grid, z, row0, col0)
+    if wires is None:
+        return None
+    area = Path.Area(Fill=1)
+    area.add(wires)
+    shape = area.getShape()
+    return shape if not shape.isNull() and shape.Faces else None
+
+
+def mask_wires(mask, grid, z, row0=0, col0=0, smooth=False):
+    """Boundary of the cells of mask as a compound of closed wires at height z, or None. An Area boolean
+    takes it as it is, so building faces first (mask_to_region) is only needed where faces are kept.
     smooth: staircases simplified to one cell's deviation; far fewer corners make later Area booleans
     much faster, but the area is no longer the exact cell count."""
     if not mask.any():
         return None
     import FreeCAD
     import Part
-    import Path
     from FDMSlicer import simplify_ring
     wires = []
     for loop in mask_loops(mask):
@@ -185,12 +197,7 @@ def mask_to_region(mask, grid, z, row0=0, col0=0, smooth=False):
                 continue
         pts = [FreeCAD.Vector(grid.x0 + (col0 + c) * grid.cell, grid.y0 + (row0 + r) * grid.cell, z) for c, r in loop]
         wires.append(Part.makePolygon(pts + pts[:1]))
-    if not wires:
-        return None
-    area = Path.Area(Fill=1)
-    area.add(Part.Compound(wires))
-    shape = area.getShape()
-    return shape if not shape.isNull() and shape.Faces else None
+    return Part.Compound(wires) if wires else None
 
 
 def analyse(layers, threshold_angle, rasters, tick=lambda: None):
