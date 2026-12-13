@@ -9,6 +9,8 @@ Views and modes (plan A, done): `FDMSlicer.cut_stage` / `path_stage`, cached per
 (stages cut -> paths -> gcode, RAM only), views model / Boolean pattern / sliced / G-code preview via
 `FDMPlate.show_view` (one node per layer, tubes from `tube_mesh`, G-code read back by `;TYPE`/`;WIDTH`),
 view and auto/manual mode boxes in the FDM toolbar. Walls are made in `cut_stage` (skins need `layer.inner`).
+Layer slider and nozzle (plan E, done): `FDMSliders.py`, layer range per SoSwitch, path scrubber in print order
+(`FDMPlate.print_moves`); arcs follow the discretized points until `path_parts` (plan C) exists.
 
 ## Architecture: hybrid
 

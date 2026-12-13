@@ -154,6 +154,11 @@ MODEL_TRANSPARENCY = 70  # models in the cut view: see the layers through them
 _switch = None       # SoSwitch in the scene graph; its one child holds the per-layer nodes
 _switch_view = None
 layer_nodes = []     # one SoSeparator per layer of the shown view, bottom first (for a layer slider, picking)
+layer_z = []         # print height (top) of each layer of the shown view, for the slider labels
+_layer_switches = []  # one SoSwitch around each layer node: the layer range slider turns them on and off
+_view_layers = None  # (name, result, width) of the shown view, for the path scrubber of the sliced view
+_scrub = None        # SoSeparator for the partly printed top layer and the nozzle
+_moves = {}          # layer index -> print_moves of the sliced view; slider steps must not re-order paths
 _model_state = {}    # link name -> (Visibility, Transparency) before the models were hidden
 
 
@@ -242,6 +247,9 @@ def _gcode_layer(paths, height, offset):
 
 
 def _layer_nodes(name, result, width, offset):
+    layer_z.clear()
+    if name in ("cut", "sliced"):
+        layer_z.extend(layer.z for layer in result)
     if name == "cut":
         return [_cut_layer(layer) for layer in result]
     if name == "sliced":
@@ -251,6 +259,7 @@ def _layer_nodes(name, result, width, offset):
     for paths in FDMGcode.read_gcode(result):
         z = max((p[2] for p in paths), default=below)
         nodes.append(_gcode_layer(paths, (z - below) or width / 2, offset))
+        layer_z.append(z)
         below = z
     return nodes
 
@@ -281,7 +290,7 @@ def show_view(name, result=None, width=0.4, offset=(0.0, 0.0)):
     "sliced" (layers of path_stage) or "gcode" (text of make_gcode, offset = FDMGcode.origin_offset).
     width: line width for the sliced tubes. result None: the view stays empty.
     shortcut: the whole view is rebuilt on every call; cache the nodes per result if switching gets slow."""
-    global _switch, _switch_view, layer_nodes
+    global _switch, _switch_view, layer_nodes, _layer_switches, _view_layers, _scrub
     hide_view()
     if Gui.ActiveDocument is None:
         return
@@ -290,8 +299,16 @@ def show_view(name, result=None, width=0.4, offset=(0.0, 0.0)):
         return
     root = coin.SoSeparator()
     layer_nodes = _layer_nodes(name, result, width, offset)
+    _layer_switches = []
     for node in layer_nodes:
-        root.addChild(node)
+        layer_switch = coin.SoSwitch()
+        layer_switch.addChild(node)
+        layer_switch.whichChild = 0
+        _layer_switches.append(layer_switch)
+        root.addChild(layer_switch)
+    _view_layers = (name, result, width)
+    _scrub = coin.SoSeparator()
+    root.addChild(_scrub)
     _switch = coin.SoSwitch()
     _switch.addChild(root)
     _switch.whichChild = 0
@@ -301,8 +318,10 @@ def show_view(name, result=None, width=0.4, offset=(0.0, 0.0)):
 
 def hide_view():
     """Remove the stage view; the models stay as they are (show_view("model") restores them)."""
-    global _switch, _switch_view, layer_nodes
-    layer_nodes = []
+    global _switch, _switch_view, layer_nodes, _layer_switches, _view_layers, _scrub
+    layer_nodes, _layer_switches, _view_layers, _scrub = [], [], None, None
+    _moves.clear()
+    layer_z.clear()
     if _switch is None:
         return
     try:
@@ -311,3 +330,111 @@ def hide_view():
         pass  # view was closed in the meantime
     _switch = None
     _switch_view = None
+
+
+# --- layer range and path scrubber (sliders in FDMSliders) ---
+NOZZLE_CONE = (4.0, 2.0)       # height, top radius in mm; shortcut: plain shape, take sizes from printer.json later
+NOZZLE_BLOCK = (6.0, 4.0)      # heater block cylinder: height, radius
+NOZZLE_COLOR = (0.55, 0.55, 0.6)
+
+
+def set_layer_range(lo, hi):
+    """Show only layers lo..hi (indices, inclusive) of the stage view; returns how many are shown."""
+    for i, layer_switch in enumerate(_layer_switches):
+        layer_switch.whichChild = 0 if lo <= i <= hi else -1
+    if _scrub is not None:
+        _scrub.removeAllChildren()
+    return sum(1 for i in range(len(_layer_switches)) if lo <= i <= hi)
+
+
+def print_moves(layer, process, first):
+    """Extruded paths of a sliced layer in print order (as make_gcode prints them): [(kind, width, [(x, y, z)])].
+    shortcut: each layer starts its nearest-first order from no position, make_gcode from the last layer's end;
+    the first path of a layer may differ, carry the end position over if that matters."""
+    import FDMGcode
+    moves, pos = [], None
+    for group in FDMGcode.layer_groups(layer, process, first):
+        ordered, pos = FDMGcode.order_group(group, pos, process.quality.seam_position)
+        moves += [(kind, width, [(p.x, p.y, p.z) for p in points]) for points, kind, width, _ in ordered]
+    return moves
+
+
+def path_length(moves):
+    import math
+    return sum(math.dist(a, b) for _, _, pts in moves for a, b in zip(pts, pts[1:]))
+
+
+def moves_until(moves, length):
+    """Moves cut after length mm of printed path, and the point where the nozzle is.
+    Returns ([(kind, width, points)], (x, y, z) or None)."""
+    import math
+    done, left = [], length
+    for kind, width, pts in moves:
+        part = [pts[0]]
+        for a, b in zip(pts, pts[1:]):
+            d = math.dist(a, b)
+            if d >= left:
+                t = left / d if d else 0.0
+                part.append(tuple(a[k] + (b[k] - a[k]) * t for k in range(3)))
+                done.append((kind, width, part))
+                return done, part[-1]
+            part.append(b)
+            left -= d
+        done.append((kind, width, part))
+    return done, (moves[-1][2][-1] if moves else None)
+
+
+def _nozzle_node(point):
+    import math
+    x, y, z = point
+    sep = coin.SoSeparator()
+    material = coin.SoMaterial()
+    material.diffuseColor.setValue(*NOZZLE_COLOR)
+    material.transparency.setValue(0.3)
+    sep.addChild(material)
+    cone_h, cone_r = NOZZLE_CONE
+    block_h, block_r = NOZZLE_BLOCK
+    move = coin.SoTranslation()
+    move.translation.setValue(x, y, z + cone_h / 2)
+    turn = coin.SoRotationXYZ()  # SoCone points to +Y; turn it to point down onto the path
+    turn.axis = coin.SoRotationXYZ.X
+    turn.angle = -math.pi / 2
+    cone = coin.SoCone()
+    cone.height, cone.bottomRadius = cone_h, cone_r
+    lift = coin.SoTranslation()
+    lift.translation.setValue(0, -(cone_h + block_h) / 2, 0)  # after the turn local -Y is up
+    block = coin.SoCylinder()
+    block.height, block.radius = block_h, block_r
+    for child in (move, turn, cone, lift, block):
+        sep.addChild(child)
+    return sep
+
+
+def set_progress(layer_index, length, process):
+    """Sliced view: draw layer layer_index only up to length mm of its print path, the nozzle at its end.
+    length None: the whole layer, no nozzle. Returns the layer's total path length."""
+    if _scrub is None or _view_layers is None or _view_layers[0] != "sliced":
+        return 0.0
+    _scrub.removeAllChildren()
+    if not 0 <= layer_index < len(_layer_switches):
+        return 0.0
+    _, layers, width = _view_layers
+    layer = layers[layer_index]
+    if layer_index not in _moves:
+        moves = print_moves(layer, process, layer_index == 0)
+        _moves[layer_index] = (moves, path_length(moves))
+    moves, total = _moves[layer_index]
+    full = length is None or length >= total
+    _layer_switches[layer_index].whichChild = 0 if full else -1
+    if full:
+        return total
+    done, point = moves_until(moves, length)
+    by_kind = {}
+    for kind, w, pts in done:
+        if len(pts) > 1:
+            by_kind.setdefault(kind, []).append(tube_mesh(pts, w, layer.height))
+    for kind, tubes in by_kind.items():
+        _scrub.addChild(_mesh_node(tubes, KIND_COLORS.get(kind, KIND_COLORS["travel"])))
+    if point is not None:
+        _scrub.addChild(_nozzle_node(point))
+    return total

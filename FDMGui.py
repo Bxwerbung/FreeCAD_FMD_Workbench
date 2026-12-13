@@ -331,8 +331,10 @@ def show_stage_view():
     import FDMPlate
     name = setting("View")
     job = FDMJob.get_job(FreeCAD.ActiveDocument)
+    import FDMSliders
     if name == "model" or job is None:
         FDMPlate.show_view("model")
+        FDMSliders.hide()
         return
     plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
     printer, process, filament = _slice_settings()
@@ -342,6 +344,7 @@ def show_stage_view():
     if result is None:
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.slice_first", plate=plate.Label) + "\n")
     FDMPlate.show_view(name, result, process.quality.line_width, FDMGcode.origin_offset(printer))
+    FDMSliders.show(name, [f"{i + 1}   {z:.2f}" for i, z in enumerate(FDMPlate.layer_z)], process)
 
 
 class FDMExportGcodeCommand:
