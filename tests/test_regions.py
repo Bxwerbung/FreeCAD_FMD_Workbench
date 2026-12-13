@@ -73,4 +73,29 @@ finally:
     FDMPipeline.invalidate()
     FreeCAD.closeDocument(doc.Name)
 
+# clicking a region: the see-through model in front of it must not catch the click
+from pivy import coin
+import FDMRegions
+root = coin.SoSeparator()
+camera = coin.SoOrthographicCamera()  # looks down -Z from above
+camera.position.setValue(0, 0, 50)
+camera.height.setValue(20)
+camera.nearDistance.setValue(1)
+camera.farDistance.setValue(100)
+root.addChild(camera)
+root.addChild(coin.SoCube())  # stands for the model: 2 mm cube around the origin, top at z = 1
+region = coin.SoSeparator()
+region.setName("fdmregion_3_1")
+size = coin.SoCube()
+size.width, size.height, size.depth = 1.0, 1.0, 0.1
+region.addChild(size)  # inside the model, below its top face
+root.addChild(region)
+viewport = coin.SbViewportRegion(100, 100)
+hit = FDMRegions.pick_region(root, viewport, coin.SbVec2s(50, 50))
+assert hit is not None and hit[:2] == (3, 1) and hit[3].getName().getString() == "fdmregion_3_1", hit
+assert FDMRegions.pick_region(root, viewport, coin.SbVec2s(52, 52))[:2] == (3, 1)  # 0.4 mm off centre
+assert FDMRegions.pick_region(root, viewport, coin.SbVec2s(54, 54)) is None  # only the model there
+assert FDMRegions.pick_region(root, viewport, coin.SbVec2s(5, 5)) is None  # beside everything
+print("test_regions pick: ok")
+
 print("test_regions: ok")

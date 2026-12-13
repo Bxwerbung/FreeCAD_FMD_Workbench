@@ -26,22 +26,35 @@ def _material(node):
                  if node.getChild(k).isOfType(coin.SoMaterial.getClassTypeId())), None)
 
 
+def pick_region(root, viewport, position):
+    """Nearest region node under the screen position: (layer index, region index, (x, y), node) or None.
+    Picks all hits along the ray, so the see-through models in front do not catch the click."""
+    action = coin.SoRayPickAction(viewport)
+    action.setPoint(position)
+    action.setPickAll(True)
+    action.apply(root)
+    hits = action.getPickedPointList()
+    for j in range(hits.getLength()):  # nearest first
+        path = hits[j].getPath()
+        for k in reversed(range(path.getLength())):
+            name = path.getNode(k).getName().getString()
+            if name.startswith("fdmregion_"):
+                _, i, n = name.split("_")
+                p = hits[j].getPoint()
+                return int(i), int(n), (p[0], p[1]), path.getNode(k)
+    return None
+
+
 def _clicked(cb):
     event = cb.getEvent()
     if event.getButton() != coin.SoMouseButtonEvent.BUTTON1 or event.getState() != coin.SoButtonEvent.DOWN:
         return
-    picked = cb.getPickedPoint()
-    if picked is None:
-        return
-    path = picked.getPath()
-    for k in reversed(range(path.getLength())):
-        name = path.getNode(k).getName().getString()
-        if name.startswith("fdmregion_"):
-            _, i, n = name.split("_")
-            p = picked.getPoint()
-            select(int(i), int(n), (p[0], p[1]), _material(path.getNode(k)))
-            cb.setHandled()
-            return
+    action = cb.getAction()
+    hit = pick_region(action.getPickRoot(), action.getViewportRegion(), event.getPosition())
+    if hit is not None:
+        i, n, point, node = hit
+        select(i, n, point, _material(node))
+        cb.setHandled()
 
 
 def select(layer_index, region_index, point, material=None):
