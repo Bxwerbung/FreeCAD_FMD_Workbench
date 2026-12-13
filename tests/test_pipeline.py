@@ -56,6 +56,8 @@ try:
     # a change of the original model reaches the plate through its link
     FDMPipeline.install_observer()
     FDMPipeline.results[plate.Name] = {"cut": []}
+    FDMJob.models_folder(plate).Group[0].Visibility = False  # the views hide the models: keep the results
+    assert plate.Name in FDMPipeline.results
     box.Length = 20
     assert plate.Name not in FDMPipeline.results
     FDMPipeline.uninstall_observer()

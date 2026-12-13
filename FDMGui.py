@@ -71,7 +71,8 @@ class FDMPlateViewProvider:
 
     def updateData(self, obj, prop):
         import FDMPipeline
-        FDMPipeline.invalidate(obj)
+        if prop not in FDMPipeline.NO_EFFECT and not prop.startswith("_"):
+            FDMPipeline.invalidate(obj)
         # keep the grid text in step when the active plate is renamed
         if prop == "Label" and active_plate() is obj:
             import FDMPlate
@@ -221,7 +222,8 @@ class FDMAutoDropCommand:
 
 
 class FDMSliceCommand:
-    """Slice the target plate (selected, else active, else first) and show the layer contours."""
+    """Slice the target plate (selected, else active, else first). Auto: all stages, then the G-code preview;
+    manual: the next stage not computed yet, then its view."""
 
     def GetResources(self):
         return {"MenuText": tr("cmd.slice.menu"), "ToolTip": tr("cmd.slice.tooltip")}
@@ -231,16 +233,21 @@ class FDMSliceCommand:
 
     def Activated(self):
         import time
-        import FDMPlate
-        import FDMSlicer
+        import FDMPipeline
         job = FDMJob.get_job(FreeCAD.ActiveDocument)
         plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
-        _, process, _ = _slice_settings()
+        settings = _slice_settings()
         start = time.time()
-        layers = FDMSlicer.slice_process(plate, process)
-        FDMPlate.show_view("sliced", layers, process.quality.line_width)
+        if setting("Mode") == "auto":
+            FDMPipeline.invalidate(plate)
+            stage = "gcode"
+            FDMPipeline.run(plate, stage, settings)
+        else:
+            stage = FDMPipeline.next_stage(plate, settings)
+        layers = FDMPipeline.results[plate.Name]["cut"]
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.sliced", plate=plate.Label, layers=len(layers),
                                                   seconds=f"{time.time() - start:.1f}") + "\n")
+        set_view(next(v for v, s in VIEW_STAGES.items() if s == stage))
 
 
 def _slice_settings():
@@ -317,7 +324,8 @@ def set_view(name):
 
 
 def show_stage_view():
-    """Show the chosen view with the cached result of the target plate; empty if not computed yet."""
+    """Show the chosen view for the target plate; auto mode computes what is missing,
+    manual mode shows only cached results (empty view and a hint otherwise)."""
     import FDMGcode
     import FDMPipeline
     import FDMPlate
@@ -328,6 +336,8 @@ def show_stage_view():
         return
     plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
     printer, process, filament = _slice_settings()
+    if setting("Mode") == "auto":
+        FDMPipeline.run(plate, VIEW_STAGES[name], (printer, process, filament))
     result = FDMPipeline.results.get(plate.Name, {}).get(VIEW_STAGES[name])
     if result is None:
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.slice_first", plate=plate.Label) + "\n")
@@ -345,20 +355,17 @@ class FDMExportGcodeCommand:
 
     def Activated(self):
         from PySide import QtGui
-        import FDMGcode
-        import FDMPlate
-        import FDMSlicer
+        import FDMPipeline
         job = FDMJob.get_job(FreeCAD.ActiveDocument)
         plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
         path, _ = QtGui.QFileDialog.getSaveFileName(Gui.getMainWindow(), tr("cmd.gcode.menu"),
                                                     plate.Label + ".gcode", "G-code (*.gcode)")
         if not path:
             return
-        printer, process, filament = _slice_settings()
-        layers = FDMSlicer.slice_process(plate, process)
-        FDMPlate.show_view("sliced", layers, process.quality.line_width)
+        gcode = FDMPipeline.run(plate, "gcode", _slice_settings())  # reuses the stages already computed
+        layers = FDMPipeline.results[plate.Name]["cut"]
         with open(path, "w", encoding="ascii") as f:
-            f.write(FDMGcode.make_gcode(layers, process, printer, filament))
+            f.write(gcode)
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.gcode_saved", path=path, layers=len(layers)) + "\n")
 
 

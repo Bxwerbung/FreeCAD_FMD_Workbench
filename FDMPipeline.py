@@ -58,11 +58,16 @@ def invalidate(plate=None):
         results.pop(plate.Name, None)
 
 
+NO_EFFECT = {"Visibility", "Label", "Label2"}  # properties that do not change the print; views toggle Visibility
+
+
 class _ModelObserver:
     """Forgets a plate's results when it, one of its model links or a linked original changes."""
 
     def slotChangedObject(self, obj, prop):
         import FDMJob
+        if prop in NO_EFFECT or prop.startswith("_"):  # _GroupTouched follows every Visibility change
+            return
         for o in [obj] + obj.InListRecursive:  # InList: the links pointing at a changed original
             plate = FDMJob.plate_of(o)
             if plate is not None:
