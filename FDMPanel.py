@@ -1,3 +1,5 @@
+import dataclasses
+
 import FreeCADGui as Gui
 from PySide import QtCore, QtGui, QtWidgets
 
@@ -52,15 +54,19 @@ class _Dock(QtWidgets.QDockWidget):
         self._make_page = make_page
         self.setWidget(_scroll(make_page(0)))
 
+    def reload(self):
+        """Seite neu bauen, z. B. nach Sprachwechsel oder geänderten Presets."""
+        old = self.widget()
+        index = old.widget().property("index")  # gewählten Eintrag beibehalten
+        self.setWidget(_scroll(self._make_page(index or 0)))
+        old.deleteLater()  # setWidget löscht das alte Widget nicht selbst
+
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == QtCore.QEvent.LanguageChange:
             FDMi18n.reset()
             self.setWindowTitle(tr(self._title_key))
-            old = self.widget()
-            index = old.widget().property("index")  # gewählten Eintrag beibehalten
-            self.setWidget(_scroll(self._make_page(index or 0)))
-            old.deleteLater()  # setWidget löscht das alte Widget nicht selbst
+            self.reload()
             # erst nach FreeCADs eigenem Sprachwechsel, der sonst die alten Befehlstexte wieder setzt
             import FDMGui  # here, not at the top: FDMGui registers commands, which fails without a GUI (tests)
             QtCore.QTimer.singleShot(0, FDMGui.retranslate)
@@ -176,10 +182,17 @@ _ComboBox = _wheel_only_when_focused(QtWidgets.QComboBox)
 def _section_form(process, section, save):
     """Eingabefelder einer Kategorie; jede Änderung geht ins Profil und wird sofort mit save() gespeichert."""
     obj = getattr(process, section)
+    return _fields_form(obj, save, type(obj).POSITIVE, fdm_models.OPTIONS)
+
+
+def _fields_form(obj, save, positive=(), options=None):
+    """Eingabefelder für die einfachen Felder (bool, int, float, str) der Dataclass obj; jede Änderung
+    geht in obj und ruft save(). positive: Zahlen, die > 0 sein müssen; options: Schlüssel -> Auswahlliste."""
     form_widget = QtWidgets.QWidget()
     form = QtWidgets.QFormLayout(form_widget)
     form.setContentsMargins(0, 0, 0, 0)
-    for key, value in dict(process.sections())[section].items():
+    for f in dataclasses.fields(obj):
+        key, value = f.name, getattr(obj, f.name)
         unit = fdm_models.UNITS.get(key, "")
         def store(v, k=key):
             setattr(obj, k, v)
@@ -198,15 +211,20 @@ def _section_form(process, section, save):
             editor.setDecimals(2 if unit == "mm" else 1)
             step = 0.01 if unit == "mm" else 1.0
             editor.setSingleStep(step)
-            editor.setRange(step if key in type(obj).POSITIVE else 0, 100000)
+            editor.setRange(step if key in positive else 0, 100000)
             editor.setValue(value)
             editor.valueChanged.connect(store)
-        else:
+        elif isinstance(value, str) and key in (options or {}):
             editor = _ComboBox()
             editor.setEditable(True)  # auch Werte außerhalb der Liste erlaubt
-            editor.addItems(fdm_models.OPTIONS.get(key, []))
+            editor.addItems(options[key])
             editor.setCurrentText(value)
             editor.currentTextChanged.connect(store)
+        elif isinstance(value, str):
+            editor = QtWidgets.QLineEdit(value)
+            editor.textChanged.connect(store)
+        else:
+            continue  # Listen und verschachtelte Objekte baut der Aufrufer selbst
         if unit:
             editor.setSuffix(" " + unit)
         # shortcut: Schlüssel werden als OrcaSlicer-Namen angezeigt, nicht übersetzt
