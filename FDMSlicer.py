@@ -341,10 +341,48 @@ def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
     return layers
 
 
+SAME_CONTOUR = 0.05  # mm; contours this close count as equal (far below a wall, so inner is still covered)
+
+
+def _close_rings(a, b, tol=SAME_CONTOUR):
+    """Every point of the rings a lies within tol of the contour b. Mesh cuts of a straight part differ
+    a little between layers (slanted triangles, another start point), so exact equality never holds."""
+    import numpy as np
+    import FDMOctree
+    points = np.vstack(a)
+    lo, hi = points.min(axis=0), points.max(axis=0)
+    segs = FDMOctree.segments_of(None, b)
+    s0, d = segs[:, :2], segs[:, 2:] - segs[:, :2]
+    if np.abs(lo - segs[:, :2].min(axis=0)).max() > tol or np.abs(hi - segs[:, :2].max(axis=0)).max() > tol:
+        return False  # cheap check first: the bounding boxes differ
+    length2 = np.maximum((d * d).sum(axis=1), 1e-12)
+    for chunk in np.array_split(points, max(1, len(points) * len(segs) // 1_000_000)):  # bounded memory
+        rel = chunk[:, None, :] - s0[None]
+        t = np.clip((rel * d[None]).sum(axis=2) / length2, 0, 1)
+        dist2 = ((rel - t[..., None] * d[None]) ** 2).sum(axis=2).min(axis=1)
+        if dist2.max() > tol * tol:
+            return False
+    return True
+
+
 def split_infill_exact(layers, top_layers, bottom_layers, tick=_none):
     """split_infill without voxels: the neighbour layers' regions intersected with Area booleans.
-    Exact at the contours, but up to top_layers + bottom_layers Area operations per layer (slow)."""
-    regions = [region(layer.wires) for layer in layers]
+    Exact at the contours, but up to top_layers + bottom_layers Area operations per layer (slow);
+    neighbours with the same contours are skipped, so straight parts of a model cost almost nothing."""
+    regions = {}  # made on first use: layers whose neighbours are all the same never need one
+
+    def neighbour(j, z):
+        if not 0 <= j < len(layers):
+            return None
+        if j not in regions:
+            regions[j] = region(layers[j].wires)
+        return _at(regions[j], z)
+
+    def same(i, j):
+        """Layer j has the same contours as layer i, so it covers all of i's inner area."""
+        a, b = layers[i].rings, layers[j].rings if 0 <= j < len(layers) else None
+        return bool(a) and bool(b) and len(a) == len(b) and _close_rings(a, b) and _close_rings(b, a)
+
     for i, layer in enumerate(layers):
         tick()
         layer.sparse = layer.solid = layer.top = None
@@ -353,12 +391,15 @@ def split_infill_exact(layers, top_layers, bottom_layers, tick=_none):
         z = layer.z - layer.height / 2  # Area only combines coplanar shapes
         covered = layer.inner
         for j in [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]:
-            covered = boolean(covered, _at(regions[j], z) if 0 <= j < len(layers) else None, AREA_INTERSECTION)
+            if same(i, j):
+                continue
+            covered = boolean(covered, neighbour(j, z), AREA_INTERSECTION)
             if covered is None:
                 break
         layer.sparse = covered
-        layer.solid = boolean(layer.inner, covered, AREA_DIFFERENCE)
-        layer.top = boolean(layer.inner, _at(regions[i + 1], z) if i + 1 < len(layers) else None, AREA_DIFFERENCE)
+        layer.solid = None if covered is layer.inner else boolean(layer.inner, covered, AREA_DIFFERENCE)
+        if not same(i, i + 1):
+            layer.top = boolean(layer.inner, neighbour(i + 1, z), AREA_DIFFERENCE)
     return layers
 
 
