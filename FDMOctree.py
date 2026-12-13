@@ -201,7 +201,7 @@ def mask_wires(mask, grid, z, row0=0, col0=0, smooth=False):
 
 
 def analyse(layers, threshold_angle, rasters, tick=lambda: None):
-    """Per layer: (overhang region or None, [(bridge region, angle)]).
+    """Per layer: (overhang region or None, [(bridge boundary wires, angle)]).
     A voxel overhangs when the layer below has no material within height / tan(threshold_angle)
     (OrcaSlicer's support_threshold_angle); it floats when nothing is right below it. A floating group
     that rests on material on two opposite sides is a bridge and needs no support."""
@@ -232,9 +232,9 @@ def analyse(layers, threshold_angle, rasters, tick=lambda: None):
                 continue
             group = labels[box] == k
             overhang[box] &= ~group  # a bridge carries itself, no support
-            face = mask_to_region(group, grid, z, rows.start, cols.start)
-            if face is not None:
-                bridges.append((face, angle))
+            wires = mask_wires(group, grid, z, rows.start, cols.start)  # only cut with inner, no face needed
+            if wires is not None:
+                bridges.append((wires, angle))
         result.append((mask_to_region(overhang, grid, z), bridges))
         below = here
     return result

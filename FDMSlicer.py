@@ -17,6 +17,7 @@ MESH_DEFLECTION = 0.01  # mm; shapes are tessellated this finely before slicing,
 MESH_ANGLE = 0.3
 CLOSE_TOLERANCE = 1e-3  # mm; a polyline whose ends are this close counts as closed
 CUT_SHIFT = 1e-3  # mm; a cut through a flat face is redone this much higher or lower (far below printing)
+RASTER_MEMORY = 200_000_000  # bytes; voxel rasters of all layers are kept when they fit (two bool rasters a layer)
 RESOLUTION = 0.0125  # mm; contours are simplified to this deviation (OrcaSlicer's "resolution" default)
 
 
@@ -264,6 +265,9 @@ def cut_analyse(layers, process, voxel=True):
     # voxels of half a line width: finer than anything the nozzle can print separately
     rasters = FDMOctree.Rasters(layers, process.quality.line_width / 2,
                                 keep=process.strength.top_shell_layers + process.strength.bottom_shell_layers + 4)
+    grid = rasters.grid
+    if grid is not None and 2 * grid.nx * grid.ny * len(layers) <= RASTER_MEMORY:
+        rasters.keep = len(layers)  # all fit: the overhang pass reuses the skin pass's rasters
     with _Progress("progress.skins", len(layers)) as bar:
         split_infill(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers, rasters, bar.tick)
     with _Progress("progress.overhangs", len(layers)) as bar:
