@@ -223,7 +223,8 @@ def add_dock(dock):
     instead of a window each); on the right when there is no docked task panel."""
     mw = Gui.getMainWindow()
     mw.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
-    tasks = mw.findChild(QtWidgets.QDockWidget, "Std_TaskView")
+    # "Tasks" in FreeCAD 1.1 (checked in the GUI), "Std_TaskView" in newer sources
+    tasks = mw.findChild(QtWidgets.QDockWidget, "Tasks") or mw.findChild(QtWidgets.QDockWidget, "Std_TaskView")
     if tasks is not None and not tasks.isFloating():
         mw.tabifyDockWidget(tasks, dock)
 

@@ -1,4 +1,4 @@
-# Start: "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_docks.py
+# Start: "C:\MyPrograms\FreeCAD 26.3\bin\FreeCADCmd.exe" tests\test_docks.py
 # FDM docks open as tabs beside FreeCAD's task panel instead of each in its own place.
 import os
 import sys
@@ -15,7 +15,7 @@ mw = QtWidgets.QMainWindow()
 FDMPanel.Gui = SimpleNamespace(getMainWindow=lambda: mw)
 try:
     tasks = QtWidgets.QDockWidget("Tasks")
-    tasks.setObjectName("Std_TaskView")
+    tasks.setObjectName("Tasks")  # FreeCAD 1.1's name for the task panel dock
     mw.addDockWidget(QtCore.Qt.RightDockWidgetArea, tasks)
     first, second = QtWidgets.QDockWidget("A"), QtWidgets.QDockWidget("B")
     FDMPanel.add_dock(first)
