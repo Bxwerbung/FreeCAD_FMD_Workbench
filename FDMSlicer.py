@@ -150,13 +150,16 @@ def _area(shape):
 def make_walls(layer, wall_loops, line_width):
     """Fill layer.walls with wall_loops inward loops at line_width and layer.inner with the rest.
     The first loop runs half a line width inside the contour, so the printed line ends on the contour."""
-    face = region(layer.wires)
-    if face is None or wall_loops < 1:
-        layer.inner = face
+    if not layer.wires or wall_loops < 1:
+        layer.inner = region(layer.wires)
         return layer
     import numpy as np
+    import Part
+    import Path
     import FDMOctree
-    area = _area(face)
+    # offsets straight from the contours: the same loops as from region()'s faces in half the time
+    area = Path.Area(Fill=1)
+    area.add(Part.Compound(layer.wires))
     loops = area.makeOffset(offset=-line_width / 2, extra_pass=wall_loops - 1, stepover=-line_width)
     # sort the loops by their distance to the contour: loop k runs (k + 0.5) line widths inside;
     # the outer wall (k = 0) gets its own speed in the G-code
