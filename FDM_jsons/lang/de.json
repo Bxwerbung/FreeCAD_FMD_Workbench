@@ -37,5 +37,8 @@
   "cmd.center.tooltip": "Setzt die gewählten Modelle in X und Y in die Mitte der Druckplatte; Höhe und Drehung bleiben",
   "cmd.slice.menu": "Slicen",
   "cmd.slice.tooltip": "Schneidet die Modelle der Druckplatte (gewählte, sonst aktive) in Schichten und zeigt die Umrisse",
-  "msg.sliced": "{plate}: {layers} Schichten in {seconds} s"
+  "msg.sliced": "{plate}: {layers} Schichten in {seconds} s",
+  "cmd.gcode.menu": "G-Code exportieren",
+  "cmd.gcode.tooltip": "Slicet die Druckplatte (gewählte, sonst aktive) und speichert sie als G-Code-Datei",
+  "msg.gcode_saved": "G-Code gespeichert: {path} ({layers} Schichten)"
 }

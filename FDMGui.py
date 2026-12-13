@@ -229,18 +229,57 @@ class FDMSliceCommand:
 
     def Activated(self):
         import time
-        import fdm_models
-        import FDMPanel  # imported here: FDMPanel imports FDMGui
         import FDMPlate
         import FDMSlicer
         job = FDMJob.get_job(FreeCAD.ActiveDocument)
         plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
-        process = fdm_models.load_processes()[FDMPanel.selected_index("process")]
+        _, process, _ = _slice_settings()
         start = time.time()
         layers = FDMSlicer.slice_process(plate, process)
         FDMPlate.show_layers(layers)
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.sliced", plate=plate.Label, layers=len(layers),
                                                   seconds=f"{time.time() - start:.1f}") + "\n")
+
+
+def _slice_settings():
+    """(printer, process, filament) as chosen in the panels."""
+    import fdm_models
+    import FDMPanel  # imported here: FDMPanel imports FDMGui
+    printer = fdm_models.load_printers()[FDMPanel.selected_index("printer")]
+    process = fdm_models.load_processes()[FDMPanel.selected_index("process")]
+    filaments = fdm_models.load_filaments()
+    # shortcut: filament of the first nozzle from printer.json; the panel's filament box is not stored yet
+    wanted = printer.nozzles[0].loaded_filament if printer.nozzles else ""
+    filament = next((f for f in filaments if f.name == wanted), filaments[0] if filaments else fdm_models.Filament())
+    return printer, process, filament
+
+
+class FDMExportGcodeCommand:
+    """Slice the target plate and save it as a G-code file."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.gcode.menu"), "ToolTip": tr("cmd.gcode.tooltip")}
+
+    def IsActive(self):
+        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None
+
+    def Activated(self):
+        from PySide import QtGui
+        import FDMGcode
+        import FDMPlate
+        import FDMSlicer
+        job = FDMJob.get_job(FreeCAD.ActiveDocument)
+        plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+        path, _ = QtGui.QFileDialog.getSaveFileName(Gui.getMainWindow(), tr("cmd.gcode.menu"),
+                                                    plate.Label + ".gcode", "G-code (*.gcode)")
+        if not path:
+            return
+        printer, process, filament = _slice_settings()
+        layers = FDMSlicer.slice_process(plate, process)
+        FDMPlate.show_layers(layers)
+        with open(path, "w", encoding="ascii") as f:
+            f.write(FDMGcode.make_gcode(layers, process, printer, filament))
+        FreeCAD.Console.PrintMessage("FDM: " + tr("msg.gcode_saved", path=path, layers=len(layers)) + "\n")
 
 
 class FDMCenterCommand:
@@ -325,6 +364,7 @@ Gui.addCommand("FDM_ImportModel", FDMImportModelCommand())
 Gui.addCommand("FDM_Move", FDMMoveCommand())
 Gui.addCommand("FDM_Center", FDMCenterCommand())
 Gui.addCommand("FDM_Slice", FDMSliceCommand())
+Gui.addCommand("FDM_ExportGcode", FDMExportGcodeCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
 
@@ -339,6 +379,7 @@ COMMAND_KEYS = {
     "FDM_Move": "cmd.move",
     "FDM_Center": "cmd.center",
     "FDM_Slice": "cmd.slice",
+    "FDM_ExportGcode": "cmd.gcode",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",
 }
