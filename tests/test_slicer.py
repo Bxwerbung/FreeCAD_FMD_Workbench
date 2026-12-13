@@ -330,3 +330,16 @@ for mask in (m, rnd):
     reg = FDMOctree.mask_to_region(mask, g, 0.0)
     assert abs(reg.Area - mask.sum() * 0.25) < 1e-6, (reg.Area, mask.sum() * 0.25)
 print("test_slicer mask regions: ok")
+
+# --- cut exactly through a flat face (a step at 8.5 mm, a layer middle): contours stay closed ---
+import MeshPart
+import Part
+step = Part.makeCylinder(10, 8.5).fuse(Part.makeCylinder(5, 3, FreeCAD.Vector(0, 0, 8.5))).removeSplitter()
+mesh = MeshPart.meshFromShape(Shape=step, LinearDeflection=0.01, AngularDeflection=0.3)
+cut = mesh.crossSections([((0, 0, 8.5), (0, 0, 1))], 1e-6, True)[0]
+assert any(p[0].distanceToPoint(p[-1]) > FDMSlicer.CLOSE_TOLERANCE for p in cut)  # the plain cut is broken
+wires, rings = FDMSlicer.contours(mesh, 8.5)
+reg = FDMSlicer.region(wires)
+assert reg is not None and reg.Area > 75, [len(r) for r in rings]  # 314 or 78 mm² (either side), not empty
+assert all(abs(w.BoundBox.ZMin - 8.5) < 1e-9 for w in wires)  # contours stay at the asked height
+print("test_slicer flat face cut: ok")

@@ -13,6 +13,7 @@ import FDMJob
 
 MESH_DEFLECTION = 0.01  # mm; shapes are tessellated this finely before slicing, below printer accuracy
 CLOSE_TOLERANCE = 1e-3  # mm; a polyline whose ends are this close counts as closed
+CUT_SHIFT = 1e-3  # mm; a cut through a flat face is redone this much higher or lower (far below printing)
 RESOLUTION = 0.0125  # mm; contours are simplified to this deviation (OrcaSlicer's "resolution" default)
 
 
@@ -90,12 +91,21 @@ def simplify_ring(xy, tol=RESOLUTION):
 
 def contours(mesh, z):
     """Closed contours of mesh in the plane at height z: (Part wires, (n, 2) point arrays).
-    Open polylines are dropped."""
+    Open polylines are dropped. A plane lying exactly in a flat face of the mesh cuts it into open pieces,
+    so then the cut is redone a tiny bit higher or lower (the contours still go to z)."""
     import Part
+    best = None
+    for dz in (0.0, CUT_SHIFT, -CUT_SHIFT):
+        cut = mesh.crossSections([((0, 0, z + dz), (0, 0, 1))], 1e-6, True)[0]
+        open_ = sum(1 for p in cut if len(p) < 3 or p[0].distanceToPoint(p[-1]) > CLOSE_TOLERANCE)
+        if best is None or open_ < best[0]:
+            best = (open_, cut)
+        if not open_:
+            break
     wires, rings = [], []
-    for points in mesh.crossSections([((0, 0, z), (0, 0, 1))], 1e-6, True)[0]:
+    for points in best[1]:
         if len(points) < 3 or points[0].distanceToPoint(points[-1]) > CLOSE_TOLERANCE:
-            continue  # open: the mesh has a hole here (not watertight)
+            continue  # still open: the mesh has a hole here (not watertight)
         import numpy as np
         ring = simplify_ring(np.array([(p.x, p.y) for p in points[:-1]]))  # fewer points: every later step is faster
         if len(ring) < 3:
