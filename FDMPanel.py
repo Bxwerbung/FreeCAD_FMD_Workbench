@@ -152,6 +152,27 @@ def _process_page(index):
     return page
 
 
+def _wheel_only_when_focused(cls):
+    """cls that ignores the mouse wheel until clicked: scrolling the panel over a field used to change
+    its value (a 0.20 mm layer height became 0 in one wheel step) and saved it at once."""
+    class Editor(cls):
+        def __init__(self):
+            super().__init__()
+            self.setFocusPolicy(QtCore.Qt.StrongFocus)  # the wheel alone does not give focus
+
+        def wheelEvent(self, event):
+            if self.hasFocus():
+                super().wheelEvent(event)
+            else:
+                event.ignore()  # goes on to the scroll area, which scrolls
+    return Editor
+
+
+_SpinBox = _wheel_only_when_focused(QtWidgets.QSpinBox)
+_DoubleSpinBox = _wheel_only_when_focused(QtWidgets.QDoubleSpinBox)
+_ComboBox = _wheel_only_when_focused(QtWidgets.QComboBox)
+
+
 def _section_form(process, section, save):
     """Eingabefelder einer Kategorie; jede Änderung geht ins Profil und wird sofort mit save() gespeichert."""
     obj = getattr(process, section)
@@ -168,18 +189,20 @@ def _section_form(process, section, save):
             editor.setChecked(value)
             editor.toggled.connect(store)
         elif isinstance(value, int):
-            editor = QtWidgets.QSpinBox()
+            editor = _SpinBox()
             editor.setRange(0, 10000)
             editor.setValue(value)
             editor.valueChanged.connect(store)
         elif isinstance(value, float):
-            editor = QtWidgets.QDoubleSpinBox()
+            editor = _DoubleSpinBox()
             editor.setDecimals(2 if unit == "mm" else 1)
-            editor.setRange(0, 100000)
+            step = 0.01 if unit == "mm" else 1.0
+            editor.setSingleStep(step)
+            editor.setRange(step if key in type(obj).POSITIVE else 0, 100000)
             editor.setValue(value)
             editor.valueChanged.connect(store)
         else:
-            editor = QtWidgets.QComboBox()
+            editor = _ComboBox()
             editor.setEditable(True)  # auch Werte außerhalb der Liste erlaubt
             editor.addItems(fdm_models.OPTIONS.get(key, []))
             editor.setCurrentText(value)

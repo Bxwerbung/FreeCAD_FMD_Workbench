@@ -35,4 +35,34 @@ try:
 finally:
     FDMPanel.Gui = gui
 
+# process fields: no 0 layer height, 0.01 mm steps, and the wheel changes a field only after a click
+import fdm_models
+from PySide import QtGui
+process = fdm_models.Process()
+saved = []
+form = FDMPanel._section_form(process, "quality", lambda: saved.append(1))
+first = next(e for e in form.findChildren(QtWidgets.QDoubleSpinBox) if abs(e.value() - 0.2) < 1e-9)
+assert first.minimum() > 0 and abs(first.singleStep() - 0.01) < 1e-9, (first.minimum(), first.singleStep())
+first.setValue(0)
+assert process.quality.layer_height > 0 and process.quality.initial_layer_print_height > 0
+
+
+def wheel(widget):
+    pos = QtCore.QPointF(5, 5)
+    event = QtGui.QWheelEvent(pos, widget.mapToGlobal(pos), QtCore.QPoint(0, 0), QtCore.QPoint(0, -120),
+                              QtCore.Qt.NoButton, QtCore.Qt.NoModifier, QtCore.Qt.NoScrollPhase, False)
+    QtWidgets.QApplication.sendEvent(widget, event)
+
+
+plain = QtWidgets.QDoubleSpinBox()  # premise: a plain spin box does change on the wheel without focus
+plain.setValue(5)
+wheel(plain)
+assert plain.value() != 5, plain.value()
+
+box = next(e for e in form.findChildren(QtWidgets.QDoubleSpinBox) if e.value() > first.minimum())
+before = box.value()
+wheel(box)
+assert box.value() == before, (before, box.value())  # not focused: the panel scrolls instead
+assert box.focusPolicy() == QtCore.Qt.StrongFocus
+
 print("test_docks: ok")
