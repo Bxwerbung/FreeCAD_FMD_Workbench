@@ -1,6 +1,10 @@
 # Slicer pipeline
 
-Status: idea, not implemented yet.
+Status (2026-12-13): stages 1-7 implemented in `FDMSlicer.py`, `FDMOctree.py` and `FDMGcode.py`,
+tested with `tests/test_slicer.py` and `tests/test_gcode.py`; not yet printed on a real printer.
+Deferred: multi-material / prime tower (no model-to-nozzle assignment yet), tree support, support
+interface layers, gyroid and other infill patterns, spiral mode. Values not in `process.json` yet are
+marked with `shortcut:` in the code (retraction, start/end G-code, support gaps, skirt distance, ironing).
 
 ## Architecture: hybrid
 
@@ -116,6 +120,15 @@ in `freecadcmd`, speed on a 3DBenchy (about 240 layers).
   no GUI, so `freecadcmd` tests can run it.
 - `FDMGcode.py`: stage 3, text output only.
 - `FDMGui.py`: one command "Slice" for the active plate, plus the preview.
+
+### Decisions taken
+
+- One slicing path for all models: shapes are tessellated at 0.01 mm, then `Mesh.crossSections()`.
+- Contour points are put exactly on the cut height (mesh points are float32, `Path.Area` needs coplanar input).
+- `Path.Area` booleans are done one pair at a time; chains of several operations in one Area gave wrong results.
+- Infill density is calibrated per pattern (line length x stepover / area, measured once), because the
+  pocket modes interpret the stepover differently.
+- The octree analysis splits coarse full cells where support starts, else partly supported cells hide overhangs.
 
 ### Open questions
 

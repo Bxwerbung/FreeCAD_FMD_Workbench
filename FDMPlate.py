@@ -101,7 +101,8 @@ def show_layers(layers):
         return
     points, counts = [], []
     for layer in layers:
-        for wire in [w for loop in layer.walls for w in loop] + [w for w, _ in layer.paths] or layer.wires:
+        walls = [w for loop in layer.walls for w in loop]
+        for wire in [w for w, _ in layer.pre] + walls + [w for w, _ in layer.paths] or layer.wires:
             ring = wire.discretize(Deflection=0.01)  # Area offsets contain arcs, vertices alone would cut corners
             points += [(p.x, p.y, p.z) for p in ring]
             counts.append(len(ring))

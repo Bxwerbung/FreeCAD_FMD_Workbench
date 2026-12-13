@@ -28,6 +28,8 @@ class Layer:
     overhang: object = None  # region that needs support below it (stage 5, used by stage 6)
     bridges: list = field(default_factory=list)  # (region, print angle) spanning a gap (stage 5)
     support: object = None  # support region printed in this layer (stage 6)
+    top: object = None  # part of inner with nothing above it: the visible top surface (ironing)
+    pre: list = field(default_factory=list)  # (wire, kind) printed before the walls: skirt, brim (stage 7)
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -123,6 +125,8 @@ def slice_process(plate, process):
         make_infill(layer, i, process.strength, width)
     if process.support.enable_support:
         make_support(layers, process.quality.line_width)
+    make_skirt_brim(layers, process.others, process.quality.initial_layer_line_width)
+    make_ironing(layers, process.quality.ironing_type, process.quality.line_width)
     return layers
 
 
@@ -168,6 +172,8 @@ def split_infill(layers, top_layers, bottom_layers):
                 break
         layer.sparse = covered
         layer.solid = boolean(layer.inner, covered, AREA_DIFFERENCE)
+        above = _at(regions[i + 1], z) if i + 1 < len(layers) else None
+        layer.top = boolean(layer.inner, above, AREA_DIFFERENCE)
     return layers
 
 
@@ -265,4 +271,48 @@ def make_support(layers, line_width):
         if layer.support is not None:
             lines = fill(layer.support, POCKET_ZIGZAG, line_width / SUPPORT_SPACING, line_width, 0)
             layer.paths += [(w, "support") for w in lines]
+    return layers
+
+
+# --- stage 7: extras ---
+
+# shortcut: OrcaSlicer defaults, not in process.json yet
+SKIRT_DISTANCE = 2.0     # mm between skirt and model or brim (skirt_distance)
+IRONING_SPACING = 0.1    # mm between ironing passes (ironing_spacing)
+
+
+def _outer_only(face):
+    """face without its holes."""
+    import Part
+    return Part.makeFace([f.OuterWire for f in face.Faces], "Part::FaceMakerBullseye")
+
+
+def make_skirt_brim(layers, others, width):
+    """First layer: brim loops around the model and skirt loops around everything, printed before the walls.
+    shortcut: inner_only brims (inside holes) are printed like outer_and_inner."""
+    if not layers or not layers[0].wires:
+        return layers
+    first = layers[0]
+    outline = region(first.wires)
+    brim_base = _outer_only(outline) if others.brim_type in ("auto_brim", "outer_only") else outline
+    brim_loops = 0 if others.brim_type == "no_brim" else max(1, round(others.brim_width / width))
+    area = _area(brim_base)
+    for k in range(brim_loops):
+        first.pre += [(w, "brim") for w in area.makeOffset(offset=width * (k + 0.5)).Wires]
+    skirt_area = _area(_outer_only(outline))
+    start = brim_loops * width + SKIRT_DISTANCE
+    for k in range(others.skirt_loops):
+        first.pre += [(w, "skirt") for w in skirt_area.makeOffset(offset=start + width * (k + 0.5)).Wires]
+    return layers
+
+
+def make_ironing(layers, ironing_type, width):
+    """Ironing passes over the top surfaces ('top', 'solid'), or only over the last layer ('topmost').
+    shortcut: 'solid' irons the top surfaces only, like 'top'."""
+    if ironing_type == "no ironing":
+        return layers
+    chosen = layers[-1:] if ironing_type == "topmost" else layers
+    for i, layer in enumerate(chosen):
+        angle = 0 if i % 2 else 90  # across the top skin lines, which run at 45° / 135°
+        layer.paths += [(w, "ironing") for w in fill(layer.top, POCKET_ZIGZAG, 1.0, IRONING_SPACING, angle)]
     return layers

@@ -61,3 +61,34 @@ assert "G1 F1800" in first and "G1 F3600" in second and "G1 F5400" in second
 assert second.index("X114.770") > second.index("X114.310"), "inner wall must be printed first"
 
 print("test_gcode: ok")
+
+# --- stage 7: seam, order, flow ---
+# seam "aligned": every wall loop starts at its back (max Y) corner region
+starts = []
+lines = gcode.splitlines()
+for n, line in enumerate(lines):
+    if line.startswith("G1 F") and n > 0 and lines[n - 1].startswith("G0"):
+        starts.append(float(re.search(r"Y([-\d.]+)", lines[n - 1]).group(1)))
+assert starts and all(y > 115 + 4 for y in starts), starts  # corner printer: plate Y 4.x -> 119.x
+
+# nearest first: four small squares in a row are printed left to right, not criss-cross
+def sq(cx, z=0.1):
+    return Part.makePolygon([V(cx - 1, -1, z), V(cx + 1, -1, z), V(cx + 1, 1, z), V(cx - 1, 1, z), V(cx - 1, -1, z)])
+
+layer = FDMSlicer.Layer(0.2, 0.2, [sq(x) for x in (0, 30, 10, 20)])
+FDMSlicer.make_walls(layer, 1, 0.46)
+group = FDMGcode.layer_groups(layer, process, False)[0]
+ordered, _ = FDMGcode.order_group(group, V(-5, 0, 0), "aligned")
+centres = [round(sum(p.x for p in pts) / len(pts)) for pts, *_ in ordered]
+assert centres == [0, 10, 20, 30], centres
+
+# ironing extrudes 10 % of a normal line
+layer = FDMSlicer.Layer(0.2, 0.2, [])
+line = Part.makePolygon([V(0, 0, 0.1), V(10, 0, 0.1)])
+layer.paths = [(line, "ironing")]
+iron = FDMGcode.make_gcode([layer], process, printer, filament)
+e = sum(float(m) for m in re.findall(r"^G1 X\S+ Y\S+ E([\d.]+)$", iron, re.M))
+assert abs(e - 0.1 * FDMGcode.extrusion(10, 0.46, 0.2, 1.75)) < 1e-4, e
+assert "F1800" in iron  # first layer: initial layer speed
+
+print("test_gcode extras: ok")

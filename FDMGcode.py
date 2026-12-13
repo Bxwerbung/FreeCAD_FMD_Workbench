@@ -79,8 +79,8 @@ class _Writer:
         self.emit(f"G0 {self.xy(p)} F{self.process.speed.travel_speed * 60:.0f}")
         self.pos = p
 
-    def extrude_path(self, points, width, height, speed):
-        """Print along points (first point = start); travels there first."""
+    def extrude_path(self, points, width, height, speed, flow=1.0):
+        """Print along points (first point = start); travels there first. flow scales the extrusion."""
         self.travel(points[0])
         if self.retracted:
             self.emit(f"G1 E{RETRACT_LENGTH:.3f} F{RETRACT_SPEED * 60:.0f}")
@@ -91,7 +91,7 @@ class _Writer:
             length = self.pos.distanceToPoint(p)
             if length < 1e-6:
                 continue
-            e = extrusion(length, width, height, self.filament.filament_diameter)
+            e = flow * extrusion(length, width, height, self.filament.filament_diameter)
             self.emit(f"G1 {self.xy(p)} E{e:.5f}")
             self.pos = p
 
@@ -104,20 +104,70 @@ def wire_points(wire):
     return points
 
 
-def layer_paths(layer, process, first):
-    """(points, width, speed) of everything printed in one layer, in print order.
-    Inner walls before the outer wall, as OrcaSlicer does by default: the outer wall leans on them."""
+# kinds without an own speed in process.json -> speed field used instead
+SPEED_FALLBACK = {"solid_infill": "inner_wall_speed", "bridge": "outer_wall_speed",
+                  "support": "sparse_infill_speed", "brim": "initial_layer_speed", "skirt": "initial_layer_speed"}
+IRONING_SPEED = 30.0  # mm/s; shortcut: OrcaSlicer default, not in process.json yet
+FLOW = {"ironing": 0.1}  # extrusion factor per kind; ironing only smooths the surface
+
+
+def _speed(kind, s, first):
+    if first:
+        return s.initial_layer_speed
+    if kind == "ironing":
+        return IRONING_SPEED
+    return getattr(s, kind + "_speed", None) or getattr(s, SPEED_FALLBACK.get(kind, "inner_wall_speed"))
+
+
+def layer_groups(layer, process, first):
+    """Paths of one layer as groups in print order; each group is a list of (wire, kind, width, speed).
+    Order: skirt/brim, inner walls, outer wall (it leans on the inner ones, OrcaSlicer default), then
+    infill, skins, bridges, support, ironing. Inside a group the order is free (see order_group)."""
     q, s = process.quality, process.speed
     width = q.initial_layer_line_width if first else q.line_width
-    paths = []
+    groups = {}
+    for wire, kind in layer.pre:
+        groups.setdefault(kind, []).append((wire, kind, width, _speed(kind, s, first)))
     for k in reversed(range(len(layer.walls))):
-        speed = s.initial_layer_speed if first else (s.outer_wall_speed if k == 0 else s.inner_wall_speed)
-        paths += [(wire_points(w), width, speed) for w in layer.walls[k]]
-    for wire, kind in layer.paths:  # infill, skins, support, ...
-        # kinds without an own speed in process.json (solid infill) print at inner wall speed
-        speed = s.initial_layer_speed if first else getattr(s, kind + "_speed", s.inner_wall_speed)
-        paths.append((wire_points(wire), width, speed))
-    return paths
+        kind = "outer_wall" if k == 0 else "inner_wall"
+        groups.setdefault(f"wall{k}", []).extend((w, kind, width, _speed(kind, s, first)) for w in layer.walls[k])
+    for wire, kind in layer.paths:
+        groups.setdefault(kind, []).append((wire, kind, width, _speed(kind, s, first)))
+    return list(groups.values())
+
+
+def _seam_index(points, seam, pos):
+    """Start vertex of a closed loop: back (max Y) for aligned/back, nearest to pos, or random."""
+    ring = points[:-1]
+    if seam == "nearest" and pos is not None:
+        return min(range(len(ring)), key=lambda i: ring[i].distanceToPoint(pos))
+    if seam == "random":
+        import random
+        return random.randrange(len(ring))
+    return max(range(len(ring)), key=lambda i: (round(ring[i].y, 3), -ring[i].x))
+
+
+def order_group(group, pos, seam):
+    """Greedy nearest-first order of one group: closed loops start at their seam, open lines may run backwards.
+    Returns [(points, kind, width, speed)] and the end position."""
+    items = [(wire_points(w), kind, width, speed, w.isClosed()) for w, kind, width, speed in group]
+    ordered = []
+    while items:
+        best, best_d, best_pts = None, None, None
+        for n, (pts, _, _, _, closed) in enumerate(items):
+            if closed:
+                k = _seam_index(pts, seam, pos)
+                candidates = [pts[k:-1] + pts[:k] + [pts[k]]]
+            else:
+                candidates = [pts, pts[::-1]]
+            for c in candidates:
+                d = 0.0 if pos is None else c[0].distanceToPoint(pos)
+                if best_d is None or d < best_d:
+                    best, best_d, best_pts = n, d, c
+        _, kind, width, speed, _ = items.pop(best)
+        ordered.append((best_pts, kind, width, speed))
+        pos = best_pts[-1]
+    return ordered, pos
 
 
 def make_gcode(layers, process, printer, filament):
@@ -132,7 +182,9 @@ def make_gcode(layers, process, printer, filament):
         w.emit(f"G1 Z{layer.z:.3f} F600")
         if i == 1:
             w.emit("M106 S255 ; part cooling fan on from the second layer")
-        for points, width, speed in layer_paths(layer, process, i == 0):
-            w.extrude_path(points, width, layer.height, speed)
+        for group in layer_groups(layer, process, i == 0):
+            ordered, _ = order_group(group, w.pos, process.quality.seam_position)
+            for points, kind, width, speed in ordered:
+                w.extrude_path(points, width, layer.height, speed, FLOW.get(kind, 1.0))
     w.emit(END_GCODE.rstrip())
     return "\n".join(w.lines) + "\n"

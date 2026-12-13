@@ -264,3 +264,32 @@ finally:
     FreeCAD.closeDocument(doc.Name)
 
 print("test_slicer support: ok")
+
+# --- stage 7: skirt, brim, ironing ---
+doc, plate = shapes_plate("FDMExtras", Part.makeBox(10, 10, 2))
+try:
+    process = Process()
+    process.others.brim_type = "outer_only"
+    process.others.brim_width = 2.0
+    process.others.skirt_loops = 2
+    process.quality.ironing_type = "top"
+    width = process.quality.initial_layer_line_width
+    layers = FDMSlicer.slice_process(plate, process)
+    brim = [w for w, kind in layers[0].pre if kind == "brim"]
+    skirt = [w for w, kind in layers[0].pre if kind == "skirt"]
+    assert len(brim) == round(2.0 / width), len(brim)  # 4 loops
+    assert abs(min(w.BoundBox.XLength for w in brim) - (10 + width)) < 1e-3  # first loop touches the model
+    assert len(skirt) == 2
+    # skirt starts SKIRT_DISTANCE beyond the last brim loop
+    gap = (min(w.BoundBox.XLength for w in skirt) - max(w.BoundBox.XLength for w in brim)) / 2
+    assert abs(gap - width - FDMSlicer.SKIRT_DISTANCE) < 1e-3, gap  # centre to centre = gap between edges + one line
+    assert not any(l.pre for l in layers[1:])  # only the first layer
+    # only the last layer has a top surface; it gets ironing passes 0.1 mm apart
+    assert layers[-1].top is not None and all(l.top is None for l in layers[:-1])
+    ironing = [w for w, kind in layers[-1].paths if kind == "ironing"]
+    assert ironing and sum(w.Length for w in ironing) * FDMSlicer.IRONING_SPACING / layers[-1].top.Area > 0.8
+    assert layers[-1].paths[-1][1] == "ironing"  # ironing last
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
+print("test_slicer extras: ok")
