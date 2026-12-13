@@ -194,20 +194,27 @@ def selected_models():
 
 
 class FDMAutoDropCommand:
-    """Toggle auto-drop for the selected models: on unless all of them already have it."""
+    """Checkbox in the context menu: auto-drop for the selected models; ticked when all of them have it."""
 
     def GetResources(self):
-        return {"MenuText": tr("cmd.autodrop.menu"), "ToolTip": tr("cmd.autodrop.tooltip")}
+        return {"MenuText": tr("cmd.autodrop.menu"), "ToolTip": tr("cmd.autodrop.tooltip"), "Checkable": False}
 
     def IsActive(self):
-        return bool(selected_models())
-
-    def Activated(self):
+        # FreeCAD polls this, also before showing a menu: keep the tick in step with the selection
         models = selected_models()
-        on = not all(getattr(m, "AutoDrop", False) for m in models)
-        for model in models:
-            FDMJob.set_auto_drop(model, on)
-        FreeCAD.Console.PrintMessage("FDM: " + tr("msg.autodrop_on" if on else "msg.autodrop_off") + "\n")
+        on = bool(models) and all(getattr(m, "AutoDrop", False) for m in models)
+        command = Gui.Command.get("FDM_AutoDrop")
+        for action in command.getAction() if command else []:
+            if action.isChecked() != on:
+                action.blockSignals(True)  # setChecked would otherwise run Activated
+                action.setChecked(on)
+                action.blockSignals(False)
+        return bool(models)
+
+    def Activated(self, checked):
+        # use the value passed in: FreeCAD runs IsActive first, which resets the tick to the old state
+        for model in selected_models():
+            FDMJob.set_auto_drop(model, bool(checked))
         FreeCAD.ActiveDocument.recompute()
 
 

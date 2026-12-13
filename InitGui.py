@@ -13,7 +13,7 @@ class FDM(Workbench):
 
     def Initialize(self):
         self.appendToolbar("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "MeineWerkbank_Hallo"])
-        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "MeineWerkbank_Hallo", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess"])
+        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "MeineWerkbank_Hallo", "Separator", "FDM_Move", "FDM_AutoDrop", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess"])
 
     def Activated(self):
         import FDMPlate
