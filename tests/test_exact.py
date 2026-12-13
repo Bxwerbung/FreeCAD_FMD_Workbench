@@ -58,6 +58,12 @@ try:
     assert first_slab.overhang is None
     assert any(kind == "bridge" for _, kind in first_slab.paths)
     assert not layers[21].bridges
+    # the bridge is cut out of solid and sparse already in the cut stage: each spot is one region
+    for voxel in (False, True):
+        cut = FDMSlicer.cut_stage(plate, process, voxel)[20]
+        bridge = sum(f.Area for f, _ in cut.bridges)
+        assert bridge > 50, (voxel, bridge)
+        assert abs(area(cut.solid) + area(cut.sparse) + bridge - cut.inner.Area) < 1, (voxel, area(cut.solid), bridge)
 finally:
     FreeCAD.closeDocument(doc.Name)
 

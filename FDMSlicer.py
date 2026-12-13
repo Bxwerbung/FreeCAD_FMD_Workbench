@@ -480,6 +480,7 @@ def find_overhangs_exact(layers, threshold_angle, line_width, tick=_none):
             if inside is not None:
                 layer.bridges.append((inside, angle))
         layer.overhang = overhang
+        _cut_bridges(layer)
     return layers
 
 
@@ -516,7 +517,16 @@ def find_overhangs(layers, threshold_angle, rasters, tick=_none):
             face = boolean(layer.inner, region_, AREA_INTERSECTION)
             if face is not None:
                 layer.bridges.append((face, angle))
+        _cut_bridges(layer)
     return layers
+
+
+def _cut_bridges(layer):
+    """Take the bridges out of the solid and sparse regions, so the cut view shows each spot once
+    (it drew both on top of each other) and a click picks one region."""
+    for face, _ in layer.bridges:
+        layer.solid = boolean(layer.solid, face, AREA_DIFFERENCE)
+        layer.sparse = boolean(layer.sparse, face, AREA_DIFFERENCE)
 
 
 def make_infill(layer, index, strength, width):
@@ -525,10 +535,8 @@ def make_infill(layer, index, strength, width):
     mode, alternate = PATTERNS.get(strength.sparse_infill_pattern, (POCKET_ZIGZAG, True))
     sparse_angle = 45 + (turn if alternate else 0)
     layer.paths = []
-    for face, angle in layer.bridges:  # bridges first, straight across the gap, cut out of the other fills
+    for face, angle in layer.bridges:  # bridges first, straight across the gap (already cut out: _cut_bridges)
         layer.paths += [(w, "bridge") for w in fill(face, POCKET_ZIGZAG, 1.0, width, angle)]
-        layer.solid = boolean(layer.solid, face, AREA_DIFFERENCE)
-        layer.sparse = boolean(layer.sparse, face, AREA_DIFFERENCE)
     layer.paths += [(w, "solid_infill") for w in fill(getattr(layer, "solid", None), POCKET_ZIGZAG, 1.0, width, 45 + turn)]
     layer.paths += [(w, "sparse_infill") for w in fill(getattr(layer, "sparse", None), mode,
                                                          strength.sparse_infill_density / 100, width, sparse_angle)]
