@@ -52,4 +52,32 @@ finally:
     FDMPipeline.invalidate()
     FreeCAD.closeDocument(doc.Name)
 
+# layer slider leaves room for the navigation cube in the top right or bottom right corner
+from PySide import QtWidgets
+import FDMSliders
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+cube = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/NaviCube")
+view = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/View")
+saved = (cube.GetInt("CornerNaviCube", 1), cube.GetInt("CubeSize", 132), view.GetBool("ShowNaviCube", True))
+widget = QtWidgets.QWidget()
+widget.resize(800, 600)
+overlay = FDMSliders._Overlay(widget)
+try:
+    view.SetBool("ShowNaviCube", True)
+    cube.SetInt("CubeSize", 132)
+    cube.SetInt("CornerNaviCube", 1)
+    overlay.place()
+    assert overlay.layers.y() >= 132, overlay.layers.geometry()
+    cube.SetInt("CornerNaviCube", 3)
+    overlay.place()
+    g = overlay.layers.geometry()
+    assert g.y() < 132 and g.y() + g.height() <= 600 - 132, g
+    view.SetBool("ShowNaviCube", False)
+    overlay.place()
+    assert overlay.layers.y() < 132
+finally:
+    cube.SetInt("CornerNaviCube", saved[0])
+    cube.SetInt("CubeSize", saved[1])
+    view.SetBool("ShowNaviCube", saved[2])
+
 print("test_sliders: ok")

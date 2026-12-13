@@ -1,5 +1,6 @@
 """Slicer-style sliders over the 3D view: a two-handle layer range on the right (cut, sliced and G-code views)
 and, in the sliced view, a path scrubber at the bottom that moves a nozzle along the top layer (FDMPlate)."""
+import FreeCAD
 import FreeCADGui as Gui
 from PySide import QtCore, QtGui, QtWidgets
 
@@ -118,7 +119,16 @@ class _Overlay(QtCore.QObject):
 
     def place(self):
         w, h = self.view_widget.width(), self.view_widget.height()
-        self.layers.setGeometry(w - self.layers.width() - MARGIN, MARGIN, self.layers.width(), h - 3 * MARGIN - 30)
+        top, bottom = MARGIN, 2 * MARGIN + 30  # bottom: room for the path scrubber
+        prefs = "User parameter:BaseApp/Preferences/"
+        if FreeCAD.ParamGet(prefs + "View").GetBool("ShowNaviCube", True):
+            cube = FreeCAD.ParamGet(prefs + "NaviCube")
+            corner, size = cube.GetInt("CornerNaviCube", 1), cube.GetInt("CubeSize", 132)
+            if corner == 1:  # top right (FreeCAD's default): start below the navigation cube
+                top += size
+            elif corner == 3:  # bottom right: end above it
+                bottom = max(bottom, size + MARGIN)
+        self.layers.setGeometry(w - self.layers.width() - MARGIN, top, self.layers.width(), max(h - top - bottom, 60))
         self.bar.setGeometry(MARGIN + 60, h - MARGIN - 26, max(w - 2 * MARGIN - 180, 100), 26)
 
     def _range_changed(self, lo, hi):
