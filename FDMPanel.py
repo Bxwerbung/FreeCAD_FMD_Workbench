@@ -1,7 +1,6 @@
 import FreeCADGui as Gui
 from PySide import QtCore, QtGui, QtWidgets
 
-import FDMGui
 import FDMPipeline
 import fdm_models
 import FDMPlate
@@ -63,6 +62,7 @@ class _Dock(QtWidgets.QDockWidget):
             self.setWidget(_scroll(self._make_page(index or 0)))
             old.deleteLater()  # setWidget löscht das alte Widget nicht selbst
             # erst nach FreeCADs eigenem Sprachwechsel, der sonst die alten Befehlstexte wieder setzt
+            import FDMGui  # here, not at the top: FDMGui registers commands, which fails without a GUI (tests)
             QtCore.QTimer.singleShot(0, FDMGui.retranslate)
 
 
@@ -218,13 +218,23 @@ PANELS = {
 _docks = {}  # Schlüssel -> _Dock; einmal gebaut, danach nur ein- und ausgeblendet
 
 
+def add_dock(dock):
+    """Put a new FDM dock into the main window as a tab beside FreeCAD's task panel (one container
+    instead of a window each); on the right when there is no docked task panel."""
+    mw = Gui.getMainWindow()
+    mw.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+    tasks = mw.findChild(QtWidgets.QDockWidget, "Std_TaskView")
+    if tasks is not None and not tasks.isFloating():
+        mw.tabifyDockWidget(tasks, dock)
+
+
 def show_panel(key=None):
     """Eine Leiste (key) oder alle zeigen; auch nachdem sie mit dem X geschlossen wurde."""
     for k in [key] if key else PANELS:
         if k not in _docks:
             title_key, make_page = PANELS[k]
             _docks[k] = _Dock(title_key, make_page)
-            Gui.getMainWindow().addDockWidget(QtCore.Qt.RightDockWidgetArea, _docks[k])
+            add_dock(_docks[k])
         _docks[k].show()
         _docks[k].raise_()
 

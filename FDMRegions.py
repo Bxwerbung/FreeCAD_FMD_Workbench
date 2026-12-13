@@ -4,7 +4,7 @@ pipeline's "edit" stage (FDMSlicer.apply_overrides)."""
 import FreeCAD
 import FreeCADGui as Gui
 from pivy import coin
-from PySide import QtCore, QtWidgets
+from PySide import QtWidgets
 
 import FDMJob
 import FDMPlate
@@ -162,7 +162,8 @@ def _show_panel():
     if _dock is None:
         _dock = QtWidgets.QDockWidget(tr("panel.region"))
         _dock.setObjectName("FDM_panel.region")
-        Gui.getMainWindow().addDockWidget(QtCore.Qt.RightDockWidgetArea, _dock)
+        import FDMPanel
+        FDMPanel.add_dock(_dock)
     old = _dock.widget()
     _dock.setWidget(_form())
     if old is not None:
