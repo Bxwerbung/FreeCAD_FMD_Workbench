@@ -500,6 +500,20 @@ class ShowPanelCommand:
         FDMPanel.show_panel(self.panel)
 
 
+class SettingsCommand:
+    """Opens the window for editing printer and filament presets."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.settings.menu"), "ToolTip": tr("cmd.settings.tooltip")}
+
+    def IsActive(self):
+        return True
+
+    def Activated(self):
+        import FDMSettings  # here: FDMSettings imports FDMPanel, which imports FDMGui
+        FDMSettings.show_settings()
+
+
 Gui.addCommand("MeineWerkbank_Hallo", HalloCommand())
 Gui.addCommand("FDM_NewJob", FDMNewJobCommand())
 Gui.addCommand("FDM_AddPlate", FDMAddPlateCommand())
@@ -513,6 +527,7 @@ Gui.addCommand("FDM_NextStage", FDMNextStageCommand())
 Gui.addCommand("FDM_ExportGcode", FDMExportGcodeCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
+Gui.addCommand("FDM_Settings", SettingsCommand())
 
 # Befehlsname -> Schlüsselanfang in lang/*.json
 COMMAND_KEYS = {
@@ -529,6 +544,7 @@ COMMAND_KEYS = {
     "FDM_ExportGcode": "cmd.gcode",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",
+    "FDM_Settings": "cmd.settings",
 }
 
 

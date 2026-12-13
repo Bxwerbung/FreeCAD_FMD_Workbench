@@ -103,5 +103,21 @@
   "kind.brim": "Brim",
   "kind.ironing": "Ironing",
   "toolbar.voxel": "Voxel mode",
-  "toolbar.voxel.tooltip": "On: skins and overhangs on the voxel raster (fast). Off: exact with area booleans (slower)."
+  "toolbar.voxel.tooltip": "On: skins and overhangs on the voxel raster (fast). Off: exact with area booleans (slower).",
+  "cmd.settings.menu": "Settings",
+  "cmd.settings.tooltip": "Opens the window for editing printer and filament presets",
+  "settings.title": "FDM Settings",
+  "settings.choose": "What do you want to change?",
+  "settings.none": "– please choose –",
+  "settings.hint": "Choose above what to edit.",
+  "settings.printer": "Printer",
+  "settings.filament": "Filament",
+  "settings.new": "New",
+  "settings.copy": "Copy",
+  "settings.delete": "Delete",
+  "settings.new_name": "New preset",
+  "settings.copy_name": "{name} (copy)",
+  "settings.dimensions": "Build volume",
+  "settings.add_nozzle": "Add nozzle",
+  "settings.remove_nozzle": "Remove nozzle"
 }

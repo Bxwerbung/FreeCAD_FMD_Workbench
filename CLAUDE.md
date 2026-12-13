@@ -16,7 +16,8 @@
 - `FDMSliders.py`: Layer-Doppelschieber rechts an der 3D-Ansicht (Boolisch, Sliced, G-Code) und Weg-Schieber mit Abspielen und Düse (Sliced), Logik in `FDMPlate.set_layer_range` / `set_progress`.
 - `FDMPipeline.py`: Slicer-Stufen layers -> walls -> cut -> infill -> support -> paths -> gcode mit Zwischenspeicher je Druckplatte (`run`, `next_stage`, `invalidate`); geänderte Einstellungen rechnen nur ab der betroffenen Stufe neu. Checkbox „Voxel Mode“ in der Toolbar: an = Haut/Überhänge auf dem Voxel-Raster, aus = exakt (`FDMPipeline.voxel`).
 - `FDMSlicer.py` / `FDMOctree.py` / `FDMGcode.py`: Slicer (`cut_stage`, `path_stage`), Voxel-Analyse, G-Code (`;TYPE`, `read_gcode`).
-- `FDMPanel.py`: Seitenleiste mit Drucker-, Düsen- und Prozessauswahl.
+- `FDMPanel.py`: Seitenleiste mit Drucker-, Düsen- und Prozessauswahl; `_fields_form` baut Eingabefelder für jede Dataclass.
+- `FDMSettings.py`: Einstellungsfenster (Befehl `FDM_Settings`): erst wählen Drucker/Filament, dann Presets bearbeiten, neu, kopieren, löschen; OK schreibt `printer.json` / `filaments.json`, Abbrechen verwirft.
 - `fdm_models/`: Datenmodelle, je JSON-Datei ein Modul (`printer.py`, `filament.py`, `process.py`), gemeinsame Prüf-Hilfen in `common.py`. Name `fdm_models` statt `models`, weil alle Mod-Ordner im selben Python-Suchpfad liegen.
 - `FDM_jsons/`: alle JSON-Dateien: `printer.json`, `filaments.json` (eine Liste), `process.json` (OrcaSlicer-Profile Ender 3 V3 SE), `lang/` (Übersetzungen).
 - Tests in `tests/`, Start mit `freecadcmd.exe tests\<datei>.py`.

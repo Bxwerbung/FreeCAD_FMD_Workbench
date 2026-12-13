@@ -103,5 +103,21 @@
   "kind.brim": "Brim",
   "kind.ironing": "Ironing",
   "toolbar.voxel": "Voxel Mode",
-  "toolbar.voxel.tooltip": "An: Haut und Überhänge auf dem Voxel-Raster (schnell). Aus: exakt mit Flächen-Booleans (langsamer)."
+  "toolbar.voxel.tooltip": "An: Haut und Überhänge auf dem Voxel-Raster (schnell). Aus: exakt mit Flächen-Booleans (langsamer).",
+  "cmd.settings.menu": "Einstellungen",
+  "cmd.settings.tooltip": "Öffnet das Fenster zum Bearbeiten der Drucker- und Filament-Presets",
+  "settings.title": "FDM Einstellungen",
+  "settings.choose": "Was möchtest du anpassen?",
+  "settings.none": "– bitte wählen –",
+  "settings.hint": "Oben auswählen, was bearbeitet werden soll.",
+  "settings.printer": "Drucker",
+  "settings.filament": "Filament",
+  "settings.new": "Neu",
+  "settings.copy": "Kopieren",
+  "settings.delete": "Löschen",
+  "settings.new_name": "Neues Preset",
+  "settings.copy_name": "{name} (Kopie)",
+  "settings.dimensions": "Druckraum",
+  "settings.add_nozzle": "Düse hinzufügen",
+  "settings.remove_nozzle": "Düse entfernen"
 }

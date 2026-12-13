@@ -185,15 +185,15 @@ def _section_form(process, section, save):
     return _fields_form(obj, save, type(obj).POSITIVE, fdm_models.OPTIONS)
 
 
-def _fields_form(obj, save, positive=(), options=None):
+def _fields_form(obj, save, positive=(), options=None, units=None):
     """Eingabefelder für die einfachen Felder (bool, int, float, str) der Dataclass obj; jede Änderung
-    geht in obj und ruft save(). positive: Zahlen, die > 0 sein müssen; options: Schlüssel -> Auswahlliste."""
+    geht in obj und ruft save(). positive: Zahlen, die > 0 sein müssen; options / units: Schlüssel -> Auswahlliste / Einheit."""
     form_widget = QtWidgets.QWidget()
     form = QtWidgets.QFormLayout(form_widget)
     form.setContentsMargins(0, 0, 0, 0)
     for f in dataclasses.fields(obj):
         key, value = f.name, getattr(obj, f.name)
-        unit = fdm_models.UNITS.get(key, "")
+        unit = (fdm_models.UNITS if units is None else units).get(key, "")
         def store(v, k=key):
             setattr(obj, k, v)
             save()
@@ -208,8 +208,9 @@ def _fields_form(obj, save, positive=(), options=None):
             editor.valueChanged.connect(store)
         elif isinstance(value, float):
             editor = _DoubleSpinBox()
-            editor.setDecimals(2 if unit == "mm" else 1)
-            step = 0.01 if unit == "mm" else 1.0
+            fine = unit in ("mm", "")  # lengths and plain numbers (density 1.24) need two decimals
+            editor.setDecimals(2 if fine else 1)
+            step = 0.01 if fine else 1.0
             editor.setSingleStep(step)
             editor.setRange(step if key in positive else 0, 100000)
             editor.setValue(value)
