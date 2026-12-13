@@ -143,8 +143,18 @@ class _AutoDropObserver:
 
     def slotChangedObject(self, obj, prop):
         # also on switching AutoDrop on in the property editor
-        if prop in ("Placement", "AutoDrop") and getattr(obj, "AutoDrop", False):
+        if prop in ("Placement", "AutoDrop") and getattr(obj, "AutoDrop", False) and not _in_edit(obj):
             drop_to_plate(obj)
+
+
+def _in_edit(obj):
+    """True while obj is being moved with the dragger; the drop then follows when editing ends (FDMGui)."""
+    if not FreeCAD.GuiUp:
+        return False
+    import FreeCADGui
+    gui_doc = FreeCADGui.getDocument(obj.Document.Name)
+    vp = gui_doc.getInEdit() if gui_doc else None
+    return vp is not None and vp.Object is obj
 
 
 _auto_drop_observer = None

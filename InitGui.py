@@ -25,6 +25,8 @@ class FDM(Workbench):
         import FDMSelection
         FDMSelection.install()  # clicks on model links select the whole model
         FDMJob.install_auto_drop()
+        import FDMGui  # names imported at the top of InitGui are not visible inside methods
+        FDMGui.install_edit_observer()
 
     def Deactivated(self):
         import FDMPlate
@@ -36,12 +38,14 @@ class FDM(Workbench):
         import FDMSelection
         FDMSelection.uninstall()
         FDMJob.uninstall_auto_drop()
+        import FDMGui
+        FDMGui.uninstall_edit_observer()
 
     def ContextMenu(self, recipient):
-        # right-click on models in the 3D view: move with FreeCAD's dragger, toggle auto-drop
+        # right-click on models in the 3D view: move with the dragger, toggle auto-drop
         import FDMGui  # names imported at the top of InitGui are not visible inside methods
         if recipient == "View" and FDMGui.selected_models():
-            self.appendContextMenu("", ["Separator", "Std_TransformManip", "FDM_AutoDrop"])
+            self.appendContextMenu("", ["Separator", "FDM_Move", "FDM_AutoDrop"])
 
     def GetClassName(self):
         return "Gui::PythonWorkbench"

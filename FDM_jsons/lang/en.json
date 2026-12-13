@@ -29,5 +29,7 @@
   "cmd.autodrop.menu": "Auto-drop on/off",
   "cmd.autodrop.tooltip": "Keeps the lowest point of the selected models on the build plate, also after moving or rotating",
   "msg.autodrop_on": "Auto-drop on",
-  "msg.autodrop_off": "Auto-drop off"
+  "msg.autodrop_off": "Auto-drop off",
+  "cmd.move.menu": "Move",
+  "cmd.move.tooltip": "Moves and rotates the selected model with the dragger; auto-drop applies afterwards"
 }

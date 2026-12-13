@@ -29,5 +29,7 @@
   "cmd.autodrop.menu": "Autodrop an/aus",
   "cmd.autodrop.tooltip": "Hält den tiefsten Punkt der gewählten Modelle auf der Druckplatte, auch nach Verschieben oder Drehen",
   "msg.autodrop_on": "Autodrop an",
-  "msg.autodrop_off": "Autodrop aus"
+  "msg.autodrop_off": "Autodrop aus",
+  "cmd.move.menu": "Bewegen",
+  "cmd.move.tooltip": "Verschiebt und dreht das gewählte Modell mit dem Griff; Autodrop greift danach"
 }

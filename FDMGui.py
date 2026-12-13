@@ -179,6 +179,46 @@ class FDMAutoDropCommand:
         FreeCAD.ActiveDocument.recompute()
 
 
+class FDMMoveCommand:
+    """Move one model with FreeCAD's dragger; Std_TransformManip resolves the link to the original and stays greyed out."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.move.menu"), "ToolTip": tr("cmd.move.tooltip")}
+
+    def IsActive(self):
+        return len(selected_models()) == 1
+
+    def Activated(self):
+        Gui.ActiveDocument.setEdit(selected_models()[0], 1)  # 1 = Transform (dragger)
+
+
+class _EditObserver:
+    """Drops an auto-drop model onto the plate once moving it with the dragger has ended."""
+
+    def slotResetEdit(self, vp):
+        obj = vp.Object
+        if getattr(obj, "AutoDrop", False):
+            FDMJob.drop_to_plate(obj)
+            obj.Document.recompute()
+
+
+_edit_observer = None
+
+
+def install_edit_observer():
+    global _edit_observer
+    if _edit_observer is None:
+        _edit_observer = _EditObserver()
+        Gui.addDocumentObserver(_edit_observer)
+
+
+def uninstall_edit_observer():
+    global _edit_observer
+    if _edit_observer is not None:
+        Gui.removeDocumentObserver(_edit_observer)
+        _edit_observer = None
+
+
 class ShowPanelCommand:
     """Blendet eine Seitenleiste wieder ein, z. B. nachdem sie mit dem X geschlossen wurde."""
 
@@ -202,6 +242,7 @@ Gui.addCommand("FDM_NewJob", FDMNewJobCommand())
 Gui.addCommand("FDM_AddPlate", FDMAddPlateCommand())
 Gui.addCommand("FDM_AddModel", FDMAddModelCommand())
 Gui.addCommand("FDM_AutoDrop", FDMAutoDropCommand())
+Gui.addCommand("FDM_Move", FDMMoveCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
 
@@ -212,6 +253,7 @@ COMMAND_KEYS = {
     "FDM_AddPlate": "cmd.addplate",
     "FDM_AddModel": "cmd.addmodel",
     "FDM_AutoDrop": "cmd.autodrop",
+    "FDM_Move": "cmd.move",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",
 }
