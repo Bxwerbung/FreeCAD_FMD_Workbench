@@ -13,6 +13,7 @@ import FDMJob
 
 MESH_DEFLECTION = 0.01  # mm; shapes are tessellated this finely before slicing, below printer accuracy
 CLOSE_TOLERANCE = 1e-3  # mm; a polyline whose ends are this close counts as closed
+RESOLUTION = 0.0125  # mm; contours are simplified to this deviation (OrcaSlicer's "resolution" default)
 
 
 @dataclass
@@ -51,6 +52,40 @@ def world_mesh(link):
                                   AngularDeflection=0.1)
 
 
+def _simplify(xy, tol):
+    """Douglas-Peucker on an open polyline (n, 2): keeps the points needed to stay within tol."""
+    import numpy as np
+    keep = np.zeros(len(xy), dtype=bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(xy) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        d = xy[b] - xy[a]
+        rel = xy[a + 1:b] - xy[a]
+        norm = math.hypot(d[0], d[1])
+        dist = np.abs(d[0] * rel[:, 1] - d[1] * rel[:, 0]) / norm if norm > 0 else np.hypot(rel[:, 0], rel[:, 1])
+        k = int(np.argmax(dist))
+        if dist[k] > tol:
+            k += a + 1
+            keep[k] = True
+            stack += [(a, k), (k, b)]
+    return xy[keep]
+
+
+def simplify_ring(xy, tol=RESOLUTION):
+    """Closed ring (n, 2) without repeated end point, simplified to tol: split at the point farthest
+    from the start, simplify both halves."""
+    import numpy as np
+    if len(xy) < 4:
+        return xy
+    far = int(np.argmax(np.hypot(*(xy - xy[0]).T)))
+    first = _simplify(xy[:far + 1], tol)
+    second = _simplify(np.vstack([xy[far:], xy[:1]]), tol)
+    return np.vstack([first, second[1:-1]])
+
+
 def contours(mesh, z):
     """Closed contours of mesh in the plane at height z, as Part wires; open polylines are dropped."""
     import Part
@@ -58,8 +93,12 @@ def contours(mesh, z):
     for points in mesh.crossSections([((0, 0, z), (0, 0, 1))], 1e-6, True)[0]:
         if len(points) < 3 or points[0].distanceToPoint(points[-1]) > CLOSE_TOLERANCE:
             continue  # open: the mesh has a hole here (not watertight)
+        import numpy as np
+        ring = simplify_ring(np.array([(p.x, p.y) for p in points[:-1]]))  # fewer points: every later step is faster
+        if len(ring) < 3:
+            continue
         # mesh points are float32: put them exactly on z, or Path.Area treats the contour as non-planar
-        flat = [FreeCAD.Vector(p.x, p.y, z) for p in points[:-1]]
+        flat = [FreeCAD.Vector(x, y, z) for x, y in ring]
         wires.append(Part.makePolygon(flat + flat[:1]))
     return wires
 

@@ -88,27 +88,69 @@ def _bridge_angle(below, rows, cols):
     return None
 
 
+def mask_loops(mask):
+    """Boundary of a boolean mask as closed loops of lattice points (column, row), interior on the left:
+    outer boundaries counter-clockwise, holes clockwise. Straight runs are merged to their corners."""
+    from collections import defaultdict
+    ny, nx = mask.shape
+    p = np.pad(mask, 1)
+    out = defaultdict(list)
+    # horizontal cell edges at lattice row r between mask rows r-1 and r
+    up, down = p[1:, 1:-1], p[:-1, 1:-1]
+    for r, c in zip(*np.nonzero(up & ~down)):
+        out[(c, r)].append((c + 1, r))
+    for r, c in zip(*np.nonzero(down & ~up)):
+        out[(c + 1, r)].append((c, r))
+    # vertical cell edges at lattice column c between mask columns c-1 and c
+    right, left = p[1:-1, 1:], p[1:-1, :-1]
+    for r, c in zip(*np.nonzero(right & ~left)):
+        out[(c, r + 1)].append((c, r))
+    for r, c in zip(*np.nonzero(left & ~right)):
+        out[(c, r)].append((c, r + 1))
+    loops = []
+    while out:
+        start = next(iter(out))
+        loop, cur = [start], start
+        prev = None
+        while True:
+            ends = out[cur]
+            if prev is not None and len(ends) > 1:
+                d = (cur[0] - prev[0], cur[1] - prev[1])
+                # where two cells touch only at a corner, turn left: keeps the two loops apart
+                order = [(-d[1], d[0]), d, (d[1], -d[0])]
+                ends.sort(key=lambda e: order.index((e[0] - cur[0], e[1] - cur[1])))
+            nxt = ends.pop(0)
+            if not ends:
+                del out[cur]
+            prev, cur = cur, nxt
+            if cur == start:
+                break
+            loop.append(cur)
+        # keep only corners
+        pts = np.array(loop)
+        before = pts - np.roll(pts, 1, axis=0)
+        after = np.roll(pts, -1, axis=0) - pts
+        corner = (before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0]) != 0
+        loops.append(pts[corner])
+    return loops
+
+
 def mask_to_region(mask, grid, z, row0=0, col0=0):
     """Cells of mask (placed at row0, col0 of the grid) as Part face(s) at height z, or None.
-    Runs of cells per row become one rectangle each, then Path.Area unites them."""
+    The boundary is traced directly (mask_loops): Path.Area did not unite many touching cell
+    rectangles reliably (too much area with the non-zero rule, too little with even-odd)."""
     if not mask.any():
         return None
     import FreeCAD
     import Part
     import Path
-    V = FreeCAD.Vector
-    # even-odd fill: the rectangles never overlap; the default non-zero rule gave too much area here
-    area = Path.Area(SubjectFill=1)
-    for r in np.flatnonzero(mask.any(axis=1)):
-        line = np.concatenate([[False], mask[r], [False]])
-        edges = np.flatnonzero(line[1:] != line[:-1])  # run starts and ends
-        y0 = grid.y0 + (row0 + r) * grid.cell
-        y1 = y0 + grid.cell
-        for start, stop in zip(edges[::2], edges[1::2]):
-            x0 = grid.x0 + (col0 + start) * grid.cell
-            x1 = grid.x0 + (col0 + stop) * grid.cell
-            area.add(Part.Face(Part.makePolygon([V(x0, y0, z), V(x1, y0, z), V(x1, y1, z), V(x0, y1, z), V(x0, y0, z)])))
-    shape = area.getShape()  # faces already (Fill=Auto)
+    wires = []
+    for loop in mask_loops(mask):
+        pts = [FreeCAD.Vector(grid.x0 + (col0 + c) * grid.cell, grid.y0 + (row0 + r) * grid.cell, z) for c, r in loop]
+        wires.append(Part.makePolygon(pts + pts[:1]))
+    area = Path.Area(Fill=1)
+    area.add(Part.Compound(wires))
+    shape = area.getShape()
     return shape if not shape.isNull() and shape.Faces else None
 
 

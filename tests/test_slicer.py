@@ -1,4 +1,5 @@
 # Start: "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_slicer.py
+import math
 import os
 import sys
 
@@ -298,3 +299,28 @@ finally:
     FreeCAD.closeDocument(doc.Name)
 
 print("test_slicer extras: ok")
+
+# --- contour simplification ---
+import numpy as np
+angles = np.linspace(0, 2 * math.pi, 2000, endpoint=False)
+circle = np.column_stack([10 * np.cos(angles), 10 * np.sin(angles)])
+simple = FDMSlicer.simplify_ring(circle, 0.0125)
+assert 50 < len(simple) < 300, len(simple)  # far fewer points ...
+mid = (simple + np.roll(simple, -1, axis=0)) / 2  # ... and every chord stays within the tolerance
+assert np.all(10 - np.hypot(mid[:, 0], mid[:, 1]) <= 0.0125 + 1e-9)
+square_pts = np.array([[0, 0], [5, 0], [10, 0], [10, 10], [0, 10]], float)
+assert len(FDMSlicer.simplify_ring(square_pts, 0.01)) == 4  # point on a straight edge goes
+print("test_slicer simplify: ok")
+
+# --- mask to region: area must equal the cell count, also for tricky shapes ---
+g = FDMOctree.Grid(0.0, 0.0, 0.5, 12, 12)
+m = np.zeros((12, 12), bool)
+m[1:11, 1:11] = True   # square ...
+m[3:9, 3:9] = False    # ... with a hole ...
+m[5:7, 5:7] = True     # ... and an island in the hole
+m[0, 0] = True         # cell touching the square only at a corner
+rnd = np.random.default_rng(1).random((12, 12)) > 0.5
+for mask in (m, rnd):
+    reg = FDMOctree.mask_to_region(mask, g, 0.0)
+    assert abs(reg.Area - mask.sum() * 0.25) < 1e-6, (reg.Area, mask.sum() * 0.25)
+print("test_slicer mask regions: ok")
