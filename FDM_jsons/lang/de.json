@@ -32,5 +32,7 @@
   "cmd.move.tooltip": "Verschiebt und dreht das gewählte Modell mit dem Griff; Autodrop greift danach",
   "cmd.importmodel.menu": "Datei auf Druckplatte",
   "cmd.importmodel.tooltip": "Lädt STL-, 3MF-, OBJ-, STEP-Dateien und Co. ohne Body und legt sie auf die Druckplatte",
-  "cmd.importmodel.filter": "Modelldateien"
+  "cmd.importmodel.filter": "Modelldateien",
+  "cmd.center.menu": "Zentrieren",
+  "cmd.center.tooltip": "Setzt die gewählten Modelle in X und Y in die Mitte der Druckplatte; Höhe und Drehung bleiben"
 }

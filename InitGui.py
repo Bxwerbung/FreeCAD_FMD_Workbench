@@ -13,7 +13,7 @@ class FDM(Workbench):
 
     def Initialize(self):
         self.appendToolbar("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "MeineWerkbank_Hallo"])
-        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "MeineWerkbank_Hallo", "Separator", "FDM_Move", "FDM_AutoDrop", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess"])
+        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "MeineWerkbank_Hallo", "Separator", "FDM_Move", "FDM_AutoDrop", "FDM_Center", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess"])
 
     def Activated(self):
         import FDMPlate
@@ -42,10 +42,10 @@ class FDM(Workbench):
         FDMGui.uninstall_edit_observer()
 
     def ContextMenu(self, recipient):
-        # right-click on models in the 3D view: move with the dragger, toggle auto-drop
+        # right-click on models in the 3D view: move with the dragger, toggle auto-drop, centre
         import FDMGui  # names imported at the top of InitGui are not visible inside methods
         if recipient == "View" and FDMGui.selected_models():
-            self.appendContextMenu("", ["Separator", "FDM_Move", "FDM_AutoDrop"])
+            self.appendContextMenu("", ["Separator", "FDM_Move", "FDM_AutoDrop", "FDM_Center"])
 
     def GetClassName(self):
         return "Gui::PythonWorkbench"

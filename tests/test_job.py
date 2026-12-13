@@ -95,6 +95,11 @@ try:
         drop.Placement = FreeCAD.Placement(FreeCAD.Vector(5, 6, 30), FreeCAD.Rotation(0, 45, 0))
         assert abs(zmin(drop)) < 1e-6, zmin(drop)
         assert (drop.Placement.Base.x, drop.Placement.Base.y) == (5, 6)  # only the height changes
+        rotation = drop.Placement.Rotation
+        FDMJob.center_xy(drop)
+        centred = FDMJob._bound_box(drop)
+        assert abs(centred.Center.x) < 1e-6 and abs(centred.Center.y) < 1e-6, centred
+        assert abs(centred.ZMin) < 1e-6 and drop.Placement.Rotation.isSame(rotation)  # height, rotation stay
         FDMJob.set_auto_drop(drop, False)
         drop.Placement = FreeCAD.Placement(FreeCAD.Vector(0, 0, 30), FreeCAD.Rotation())
         assert abs(zmin(drop) - 30) < 1e-6  # switched off: stays where it was put

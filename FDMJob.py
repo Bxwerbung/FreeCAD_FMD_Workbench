@@ -148,6 +148,16 @@ def center_on_plate(link):
                                        FreeCAD.Rotation())
 
 
+def center_xy(link):
+    """Move link in X and Y so its bounding box is centred on the plate; height and rotation stay."""
+    box = _bound_box(link)
+    if box.isValid():
+        placement = link.Placement
+        placement.Base.x -= box.Center.x
+        placement.Base.y -= box.Center.y
+        link.Placement = placement
+
+
 def drop_to_plate(link):
     """Move link up or down so its lowest point lies on the plate (Z = 0); X, Y and rotation stay."""
     box = _bound_box(link)

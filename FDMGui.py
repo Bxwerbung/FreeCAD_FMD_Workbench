@@ -218,6 +218,21 @@ class FDMAutoDropCommand:
         FreeCAD.ActiveDocument.recompute()
 
 
+class FDMCenterCommand:
+    """Centre the selected models on the build plate in X and Y; height and rotation stay."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.center.menu"), "ToolTip": tr("cmd.center.tooltip")}
+
+    def IsActive(self):
+        return bool(selected_models())
+
+    def Activated(self):
+        for model in selected_models():
+            FDMJob.center_xy(model)
+        FreeCAD.ActiveDocument.recompute()
+
+
 class FDMMoveCommand:
     """Move one model with FreeCAD's dragger; Std_TransformManip resolves the link to the original and stays greyed out."""
 
@@ -283,6 +298,7 @@ Gui.addCommand("FDM_AddModel", FDMAddModelCommand())
 Gui.addCommand("FDM_AutoDrop", FDMAutoDropCommand())
 Gui.addCommand("FDM_ImportModel", FDMImportModelCommand())
 Gui.addCommand("FDM_Move", FDMMoveCommand())
+Gui.addCommand("FDM_Center", FDMCenterCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
 
@@ -295,6 +311,7 @@ COMMAND_KEYS = {
     "FDM_AutoDrop": "cmd.autodrop",
     "FDM_ImportModel": "cmd.importmodel",
     "FDM_Move": "cmd.move",
+    "FDM_Center": "cmd.center",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",
 }
