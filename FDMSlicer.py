@@ -138,9 +138,21 @@ def make_walls(layer, wall_loops, line_width):
     if face is None or wall_loops < 1:
         layer.inner = face
         return layer
+    import numpy as np
+    import FDMOctree
     area = _area(face)
-    # one offset per loop, so the outer wall stays apart from the inner ones (other speed in G-code)
-    layer.walls = [list(area.makeOffset(offset=-line_width * (k + 0.5)).Wires) for k in range(wall_loops)]
+    loops = area.makeOffset(offset=-line_width / 2, extra_pass=wall_loops - 1, stepover=-line_width)
+    # sort the loops by their distance to the contour: loop k runs (k + 0.5) line widths inside;
+    # the outer wall (k = 0) gets its own speed in the G-code
+    segs = FDMOctree.segments_of(layer.wires, layer.rings or None)
+    a, d = segs[:, :2], segs[:, 2:] - segs[:, :2]
+    length2 = np.maximum((d * d).sum(axis=1), 1e-12)
+    layer.walls = [[] for _ in range(wall_loops)]
+    for wire in loops.Wires:
+        p = np.array([wire.Vertexes[0].Point.x, wire.Vertexes[0].Point.y])
+        t = np.clip(((p - a) * d).sum(axis=1) / length2, 0, 1)
+        dist = np.hypot(*(a + t[:, None] * d - p).T).min()
+        layer.walls[min(wall_loops - 1, max(0, round(dist / line_width - 0.5)))].append(wire)
     layer.walls = [loop for loop in layer.walls if loop]  # thin parts: inner loops may vanish
     rest = area.makeOffset(offset=-line_width * wall_loops)  # boundary of what the walls leave free
     layer.inner = _faces(rest)
