@@ -47,10 +47,16 @@ def rasterize(wires, grid, rings=None, strict=False):
     """Boolean raster [row, column] of the layer. Default (conservative, for overhangs): cell centres
     inside (even-odd, so holes and islands work) plus every cell a contour passes through, so thin walls
     are not lost. strict=True (for skins): only inside cells the contour does not touch."""
+    inside, touched = _inside_touched(wires, grid, rings)
+    return inside & ~touched if strict else inside | touched
+
+
+def _inside_touched(wires, grid, rings=None):
+    """(cells whose centre is inside, cells a contour passes through): both rasters come from these."""
     inside = np.zeros((grid.ny, grid.nx), dtype=bool)
     segs = segments_of(wires, rings)
     if not len(segs):
-        return inside
+        return inside, inside.copy()
     ax, ay, bx, by = segs.T
     centres_x = grid.x0 + (np.arange(grid.nx) + 0.5) * grid.cell
     for row in range(grid.ny):
@@ -69,7 +75,7 @@ def rasterize(wires, grid, rings=None, strict=False):
     rows = np.clip(((ay[seg] + t * (by - ay)[seg] - grid.y0) / grid.cell).astype(int), 0, grid.ny - 1)
     touched = np.zeros_like(inside)
     touched[rows, cols] = True
-    return inside & ~touched if strict else inside | touched
+    return inside, touched
 
 
 class Rasters:
@@ -88,7 +94,8 @@ class Rasters:
             layer = self.layers[i] if 0 <= i < len(self.layers) else None
             wires = layer.wires if layer is not None else []
             rings = layer.rings if layer is not None and layer.rings else None
-            self._cache[i] = (rasterize(wires, self.grid, rings), rasterize(wires, self.grid, rings, strict=True))
+            inside, touched = _inside_touched(wires, self.grid, rings)  # once for both rasters
+            self._cache[i] = (inside | touched, inside & ~touched)
             if len(self._cache) > self.keep:
                 del self._cache[next(iter(self._cache))]  # oldest first
         return self._cache[i]
