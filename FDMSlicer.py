@@ -202,12 +202,22 @@ def slice_plate(plate, quality, tick=_none):
 
 def slice_process(plate, process):
     """Full pipeline for plate with a process profile; each stage adds to the layers."""
+    return path_stage(cut_stage(plate, process), process)
+
+
+def _widths(layers, process):
+    return [process.quality.initial_layer_line_width if i == 0 else process.quality.line_width
+            for i in range(len(layers))]
+
+
+def cut_stage(plate, process):
+    """Contours, walls, skins and overhangs/bridges of all layers ("Boolean pattern" view).
+    Walls are made here because split_infill needs layer.inner; the sliced view shows them."""
     links = [o for o in FDMJob.models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]
     height = max((FDMJob._bound_box(link).ZMax for link in links), default=0)
     with _Progress("progress.layers", height / process.quality.layer_height + 1) as bar:
         layers = slice_plate(plate, process.quality, bar.tick)
-    widths = [process.quality.initial_layer_line_width if i == 0 else process.quality.line_width
-              for i in range(len(layers))]
+    widths = _widths(layers, process)
     with _Progress("progress.walls", len(layers)) as bar:
         for layer, width in zip(layers, widths):
             make_walls(layer, process.strength.wall_loops, width)
@@ -220,6 +230,12 @@ def slice_process(plate, process):
         split_infill(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers, rasters, bar.tick)
     with _Progress("progress.overhangs", len(layers)) as bar:
         find_overhangs(layers, process.support.support_threshold_angle, rasters, bar.tick)
+    return layers
+
+
+def path_stage(layers, process):
+    """Infill, support, skirt/brim and ironing on the layers of cut_stage; changes them in place."""
+    widths = _widths(layers, process)
     with _Progress("progress.infill", len(layers)) as bar:
         for i, (layer, width) in enumerate(zip(layers, widths)):
             make_infill(layer, i, process.strength, width)

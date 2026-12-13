@@ -115,6 +115,12 @@ try:
     process.strength.wall_loops = 2
     layers = FDMSlicer.slice_process(FDMJob.plates(job)[0], process)
     assert len(layers) == 50 and all(len(l.walls) == 2 and l.inner is not None for l in layers)
+    # the two stages one after the other give the same layers and paths as slice_process
+    cut = FDMSlicer.cut_stage(FDMJob.plates(job)[0], process)
+    assert len(cut) == 50 and all(l.paths == [] and len(l.walls) == 2 for l in cut)
+    staged = FDMSlicer.path_stage(cut, process)
+    assert [len(l.paths) for l in staged] == [len(l.paths) for l in layers]
+    assert [len(l.pre) for l in staged] == [len(l.pre) for l in layers]
 finally:
     FreeCAD.closeDocument(doc.Name)
 
