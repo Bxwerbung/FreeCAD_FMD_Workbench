@@ -64,3 +64,66 @@ After contours and analysis:
 3. Support structures
 4. Path ordering and travel moves
 5. G-code with the values from `FDM_jsons/process.json`
+
+## Plan (2026-12-13)
+
+### Building blocks FreeCAD already has
+
+| Need | FreeCAD tool | Note |
+|------|--------------|------|
+| Slice B-rep (Body, STEP) | `shape.slice()` or `Path.Area.makeSections()` | `makeSections` slices a whole Z range in one call |
+| Slice meshes (STL, 3MF) | `Mesh.crossSections()` | returns polylines per plane; close them into wires |
+| Walls (inward offsets) | `Path.Area.makeOffset()` | Clipper-based, several loops in one call (`ExtraPass`, `Stepover`) |
+| Infill / skins | `Path.Area.makePocket()` | patterns ZigZag, Line, Grid, Triangle, Offset, with angle and stepover |
+| Boolean per layer (skin regions, support areas) | `Path.Area` operations (union, difference, intersection) | 2D, much faster than 3D OCC booleans |
+| Preview | Part wires / Coin lines | same approach as the plate grid in `FDMPlate.py` |
+
+`Path.Area` comes from the CAM workbench (installed with FreeCAD 1.1). To check first: import works
+in `freecadcmd`, speed on a 3DBenchy (about 240 layers).
+
+### Input: what gets sliced
+
+- Every model on a plate is an `App::Link`; slice it in world coordinates (link placement applied),
+  as `FDMJob._bound_box` already does.
+- Models are shapes (Body, STEP) or meshes (STL, 3MF). Open decision: two slicing paths (exact
+  `slice()` for shapes, `crossSections()` for meshes) or one path for all (shapes tessellated
+  finely, then `crossSections()`). One path is less code; the accuracy loss at 0.01 mm
+  tessellation is below printer accuracy.
+- Only the active plate is sliced (one plate = one G-code file).
+
+### Stages, each usable and testable on its own
+
+1. **Layers.** Layer heights from `layer_height` / `initial_layer_print_height`, contours per layer as
+   closed wires (outer boundary + holes). Preview of the contours in the 3D view.
+   Test: cube 10 mm at 0.2 mm -> 50 layers, each a 10 x 10 square; cylinder with hole -> 2 wires.
+2. **Walls.** `wall_loops` inward offsets at `line_width` (first offset half a line width).
+   Test: 10 mm cube, 2 loops at 0.46 mm -> squares at 9.54 and 8.62 mm.
+3. **G-code for walls only.** Start/end code, extrusion length from line width x layer height x
+   path length / filament cross-section, speeds from `process.json`, travel moves with retraction.
+   Result: first real print (hollow vase-like walls). Test: compare E values with a hand calculation.
+4. **Infill and skins (without octree).** Skin regions per layer by 2D booleans:
+   region minus the union of the next `top_shell_layers` layers above = top skin (same for bottom).
+   Rest = sparse infill with `sparse_infill_density` / `sparse_infill_pattern`.
+   This is the contour-based method from the architecture section. It is enough to start;
+   the octree comes in only where 2D booleans fail or get slow.
+5. **Analysis with the octree.** Overhangs and bridges, as described above.
+6. **Support.** Areas from stage 5, walked down to the plate, filled with a sparse pattern.
+7. **Extras.** Skirt/brim, seam position, path ordering for short travels, ironing, multi-material.
+
+### Where the code lives
+
+- `FDMSlicer.py` (or a `fdm_slicer/` package if it grows): stages 1, 2, 4 to 6, pure geometry,
+  no GUI, so `freecadcmd` tests can run it.
+- `FDMGcode.py`: stage 3, text output only.
+- `FDMGui.py`: one command "Slice" for the active plate, plus the preview.
+
+### Open questions
+
+- One or two slicing paths (see Input)?
+- Printer start/end G-code: where from? `printer.json` has no field for it yet.
+- Temperatures: `filaments.json` has `filament_diameter` and first-layer temperatures
+  (`firstlayer_nozzle_tmp`, `firstlayer_headbed_tmp`), but no temperatures for the other layers yet.
+- Coordinates: the plate is drawn centred on the origin, printers usually have (0, 0) at a corner.
+  G-code needs an offset of half the width and depth, unless `printer.json` (`origin`) says "center".
+- `max_volumetric_flow` from `filaments.json` should cap the speeds (mm³/s = speed x width x height).
+- Preview: layer slider in the panel, or only "show all / show layer N" at first?
