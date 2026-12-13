@@ -50,6 +50,16 @@ try:
     p = outer.Vertexes[0].Point
     name = {"layer": 10, "from": "outer_wall", "index": 0, "point": [p.x, p.y]}
 
+    # a click on the outside of the box at layer 10 height finds its outer wall and the part under the click
+    import FDMPaths
+    layers = FDMPipeline.results[plate.Name]["paths"]
+    z = FDMPaths._path_z(layers[10])
+    mid = outer.Edges[0].CenterOfMass
+    hit = FDMPaths.pick(layers, range(len(layers)), (mid.x, mid.y, z + 0.05))
+    assert hit[:3] == (10, "outer_wall", 0), hit[:3]
+    assert hit[4][3][0].distToShape(Part.Vertex(mid))[0] < 1e-6
+    assert FDMPaths.pick(layers, [], (0, 0, 0)) is None
+
     # delete: the outer wall of layer 10 is gone, the paths stage is kept
     FDMJob.set_path_edits(plate, [dict(name, delete=True)])
     assert "paths" in FDMPipeline.results[plate.Name] and "gcode" not in FDMPipeline.results[plate.Name]

@@ -360,9 +360,11 @@ def show_stage_view():
     import FDMPlate
     name = setting("View")
     job = FDMJob.get_job(FreeCAD.ActiveDocument)
+    import FDMPaths
     import FDMRegions
     import FDMSliders
     FDMRegions.hide()
+    FDMPaths.hide()
     if name == "model" or job is None:
         FDMPlate.show_view("model")
         FDMSliders.hide()
@@ -380,6 +382,8 @@ def show_stage_view():
     FDMSliders.show(name, [f"{i + 1}   {z:.2f}" for i, z in enumerate(FDMPlate.layer_z)], process)
     if name == "cut" and result is not None:
         FDMRegions.show(plate)
+    if name == "sliced" and result is not None:
+        FDMPaths.show(plate)
 
 
 class FDMExportGcodeCommand:

@@ -11,6 +11,7 @@
 - `FDMGui.py`: Befehle (z. B. `MeineWerkbank_Hallo`).
 - `FDMPlate.py`: Raster der Druckplatte als reine Grafik in der 3D-Ansicht, Maße vom im Panel gewählten Drucker; Stufen-Ansichten (`show_view`: Modell, Boolisch-Pattern, Sliced, G-Code) mit Röhren-Mesh (`tube_mesh`). Ansicht und Modus Auto/Manuell als Combos in der Toolbar (`FDMGui`).
 - `FDMJob.py`: Job-Struktur im Dokument: FDM Job -> Druckplatten -> Ordner "Modelle" -> `App::Link` auf die Originale (Originale bleiben unabhängig, Änderungen kommen über den Link an).
+- `FDMPaths.py`: Sliced-Ansicht: Weg anklicken (Layer über Höhe, nächster Weg, Wegteil Gerade/Bogen aus `FDMGcode.path_parts`), Markierung nur Start/Ende bzw. der Bogen; Panel ändert Typ/Geschwindigkeit/Fluss/Naht oder löscht; gespeichert als `PathEdits` an der Platte, angewendet in `make_gcode`.
 - `FDMRegions.py`: Boolisch-Ansicht: Bereich anklicken, Seitenpanel ändert Typ/Dichte/Muster/Brückenwinkel; gespeichert als `RegionOverrides` an der Platte, angewendet in der Stufe `edit` (`FDMSlicer.apply_overrides`).
 - `FDMSliders.py`: Layer-Doppelschieber rechts an der 3D-Ansicht (Boolisch, Sliced, G-Code) und Weg-Schieber mit Abspielen und Düse (Sliced), Logik in `FDMPlate.set_layer_range` / `set_progress`.
 - `FDMPipeline.py`: Slicer-Stufen layers -> walls -> cut -> infill -> support -> paths -> gcode mit Zwischenspeicher je Druckplatte (`run`, `next_stage`, `invalidate`); geänderte Einstellungen rechnen nur ab der betroffenen Stufe neu.

@@ -15,8 +15,11 @@ with the cached ones and redoes only from the first affected stage (`FIELD_STAGE
 manual Slice steps to the next view, `FDM_NextStage` one fine stage.
 Region overrides (plan B, done): stage `edit` after `cut` applies `plate.RegionOverrides` (JSON: layer, point,
 from-kind, kind, density, pattern, angle); `FDMRegions.py` picks named region nodes of the cut view and edits them.
+Path edits (plan C, done): `plate.PathEdits` (JSON: layer, from-kind, index, point + delete/kind/speed/flow/seam)
+applied by `FDMGcode.layer_groups`/`order_group` in the gcode stage; `FDMPaths.py` picks by geometry
+(no node per path), marks a line by its ends and an arc as a whole. Moving points (SoDragger) is not done.
 Layer slider and nozzle (plan E, done): `FDMSliders.py`, layer range per SoSwitch, path scrubber in print order
-(`FDMPlate.print_moves`); arcs follow the discretized points until `path_parts` (plan C) exists.
+(`FDMPlate.print_moves`); the nozzle follows the arcs through `wire_points` (0.01 mm deflection).
 
 ## Architecture: hybrid
 

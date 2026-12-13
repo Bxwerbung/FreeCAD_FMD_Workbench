@@ -41,6 +41,8 @@ class FDM(Workbench):
         FDMSliders.hide()
         import FDMRegions
         FDMRegions.hide()
+        import FDMPaths
+        FDMPaths.hide()
         FDMPanel.hide_panel()
         FDMJob.show_sources()
         import FDMSelection
