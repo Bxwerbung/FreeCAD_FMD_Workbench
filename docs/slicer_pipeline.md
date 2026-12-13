@@ -5,6 +5,10 @@ tested with `tests/test_slicer.py` and `tests/test_gcode.py`; not yet printed on
 Deferred: multi-material / prime tower (no model-to-nozzle assignment yet), tree support, support
 interface layers, gyroid and other infill patterns, spiral mode. Values not in `process.json` yet are
 marked with `shortcut:` in the code (retraction, start/end G-code, support gaps, skirt distance, ironing).
+Views and modes (plan A, done): `FDMSlicer.cut_stage` / `path_stage`, cached per plate in `FDMPipeline.py`
+(stages cut -> paths -> gcode, RAM only), views model / Boolean pattern / sliced / G-code preview via
+`FDMPlate.show_view` (one node per layer, tubes from `tube_mesh`, G-code read back by `;TYPE`/`;WIDTH`),
+view and auto/manual mode boxes in the FDM toolbar. Walls are made in `cut_stage` (skins need `layer.inner`).
 
 ## Architecture: hybrid
 
@@ -119,7 +123,9 @@ in `freecadcmd`, speed on a 3DBenchy (about 240 layers).
 - `FDMSlicer.py` (or a `fdm_slicer/` package if it grows): stages 1, 2, 4 to 6, pure geometry,
   no GUI, so `freecadcmd` tests can run it.
 - `FDMGcode.py`: stage 3, text output only.
-- `FDMGui.py`: one command "Slice" for the active plate, plus the preview.
+- `FDMPipeline.py`: stage cache per plate (`run`, `next_stage`, `invalidate`).
+- `FDMPlate.py`: stage views (`show_view`), `tube_mesh`.
+- `FDMGui.py`: "Slice" command (auto / manual), view and mode boxes in the toolbar.
 
 ### Decisions taken
 
