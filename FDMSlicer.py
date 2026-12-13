@@ -312,6 +312,7 @@ def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
     (OrcaSlicer: discover_vertical_shells); beyond the first and last layer there is none.
     Decided on the voxel rasters (an AND of the neighbours, 2 Area operations per layer instead of 9);
     strict rasters count contour cells as empty, so near a boundary the spot rather becomes solid."""
+    import numpy as np
     import FDMOctree
     grid = rasters.grid
     for i, layer in enumerate(layers):
@@ -320,15 +321,21 @@ def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
         if layer.inner is None or grid is None:
             continue
         z = layer.z - layer.height / 2
-        covered = rasters.get(i)[1].copy()
+        own = rasters.get(i)[1]
+        covered = own.copy()
         for j in [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]:
             covered &= rasters.get(j)[1]
             if not covered.any():
                 break
-        covered_region = FDMOctree.mask_to_region(covered, grid, z)
-        layer.sparse = boolean(layer.inner, covered_region, AREA_INTERSECTION)
-        layer.solid = boolean(layer.inner, covered_region, AREA_DIFFERENCE)
-        uncovered = rasters.get(i)[0] & ~rasters.get(i + 1)[1]  # nothing (surely) above: visible top
+        # inner lies at least one wall (> a cell diagonal) inside the contour, so it is within the strict
+        # raster: when the neighbours cover all of it, everything is sparse without any Area boolean
+        if np.array_equal(covered, own):
+            layer.sparse = layer.inner
+        else:
+            covered_region = FDMOctree.mask_to_region(covered, grid, z)
+            layer.sparse = boolean(layer.inner, covered_region, AREA_INTERSECTION)
+            layer.solid = boolean(layer.inner, covered_region, AREA_DIFFERENCE)
+        uncovered = own & ~rasters.get(i + 1)[1]  # nothing (surely) above: visible top; strict, as above
         if uncovered.any():
             layer.top = boolean(layer.inner, FDMOctree.mask_to_region(uncovered, grid, z), AREA_INTERSECTION)
     return layers
