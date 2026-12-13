@@ -242,3 +242,25 @@ finally:
     FreeCAD.closeDocument(doc.Name)
 
 print("test_slicer overhangs: ok")
+
+# --- stage 6: support ---
+doc, plate = shapes_plate("FDMSupport", Part.makeCylinder(3, 4), Part.makeCylinder(10, 2, V(0, 0, 4)))
+try:
+    process = Process()
+    process.support.enable_support = False
+    assert all(l.support is None for l in FDMSlicer.slice_process(plate, process))  # switched off
+    process.support.enable_support = True
+    layers = FDMSlicer.slice_process(plate, process)
+    assert layers[19].support is None  # one empty layer below the cap (top gap)
+    for i in (0, 10, 18):  # ring around the stem down to the plate
+        s = layers[i].support
+        assert s is not None and 230 < s.Area < 300, (i, s and s.Area)
+        assert len(s.Faces) == 1 and len(s.Faces[0].Wires) == 2  # ring: outer edge and hole for the stem
+        hole = min(s.Faces[0].Wires, key=lambda w: w.BoundBox.XLength)
+        assert hole.BoundBox.XLength > 2 * (3 + FDMSlicer.SUPPORT_XY_GAP) - 0.05, hole.BoundBox  # gap to the stem
+        assert any(kind == "support" for _, kind in layers[i].paths)
+    assert all(l.support is None for l in layers[20:])  # nothing above the overhang
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
+print("test_slicer support: ok")

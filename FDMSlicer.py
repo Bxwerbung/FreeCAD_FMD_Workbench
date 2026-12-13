@@ -27,6 +27,7 @@ class Layer:
     paths: list = field(default_factory=list)  # (wire, kind) printed after the walls; kind names the speed
     overhang: object = None  # region that needs support below it (stage 5, used by stage 6)
     bridges: list = field(default_factory=list)  # (region, print angle) spanning a gap (stage 5)
+    support: object = None  # support region printed in this layer (stage 6)
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -120,6 +121,8 @@ def slice_process(plate, process):
     find_overhangs(layers, process.support.support_threshold_angle, process.quality.line_width)
     for i, (layer, width) in enumerate(zip(layers, widths)):
         make_infill(layer, i, process.strength, width)
+    if process.support.enable_support:
+        make_support(layers, process.quality.line_width)
     return layers
 
 
@@ -220,3 +223,46 @@ def make_infill(layer, index, strength, width):
     layer.paths += [(w, "sparse_infill") for w in fill(getattr(layer, "sparse", None), mode,
                                                          strength.sparse_infill_density / 100, width, sparse_angle)]
     return layer
+
+
+# --- stage 6: support ---
+
+# shortcut: OrcaSlicer defaults, not in process.json yet; move them there when they need tuning
+SUPPORT_XY_GAP = 0.35     # mm between support and model sides (support_object_xy_distance)
+SUPPORT_TOP_GAP_LAYERS = 1  # empty layers between support top and the overhang (support_top_z_distance)
+SUPPORT_SPACING = 2.5     # mm between support lines (support_base_pattern_spacing)
+
+
+def _at(face, z):
+    """face moved to height z; Path.Area only combines coplanar shapes."""
+    return None if face is None else face.translated(FreeCAD.Vector(0, 0, z - face.BoundBox.ZMin))
+
+
+def _grown(face, distance):
+    """face grown outwards by distance, or None."""
+    if face is None:
+        return None
+    shape = _area(face).makeOffset(offset=distance)
+    return region(list(shape.Wires)) if shape.Wires else None
+
+
+def make_support(layers, line_width):
+    """layer.support: region under overhangs, walked down to the plate (or onto the model), kept
+    SUPPORT_XY_GAP away from the model and SUPPORT_TOP_GAP_LAYERS below the overhang.
+    shortcut: 'normal' support only, no tree support, no interface layers; add them as own steps."""
+    carry = None
+    for j in reversed(range(len(layers))):
+        layer = layers[j]
+        z = layer.z - layer.height / 2
+        source = j + 1 + SUPPORT_TOP_GAP_LAYERS
+        if source < len(layers):
+            carry = boolean(_at(carry, z), _at(layers[source].overhang, z), AREA_UNION)
+        else:
+            carry = _at(carry, z)
+        blocked = _grown(region(layer.wires), SUPPORT_XY_GAP)
+        layer.support = boolean(carry, blocked, AREA_DIFFERENCE)
+        carry = layer.support
+        if layer.support is not None:
+            lines = fill(layer.support, POCKET_ZIGZAG, line_width / SUPPORT_SPACING, line_width, 0)
+            layer.paths += [(w, "support") for w in lines]
+    return layers
