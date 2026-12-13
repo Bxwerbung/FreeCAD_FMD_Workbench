@@ -22,6 +22,9 @@ class Layer:
     wires: list = field(default_factory=list)  # closed Part.Wire contours (outer boundaries and holes)
     walls: list = field(default_factory=list)  # walls[k] = wires of wall loop k; walls[0] is the outer wall
     inner: object = None  # Part face(s) left inside the walls, for infill and skins (stage 4); None = empty
+    solid: object = None   # part of inner printed solid (top and bottom skins)
+    sparse: object = None  # part of inner printed with the sparse infill pattern
+    paths: list = field(default_factory=list)  # (wire, kind) printed after the walls; kind names the speed
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -50,7 +53,9 @@ def contours(mesh, z):
     for points in mesh.crossSections([((0, 0, z), (0, 0, 1))], 1e-6, True)[0]:
         if len(points) < 3 or points[0].distanceToPoint(points[-1]) > CLOSE_TOLERANCE:
             continue  # open: the mesh has a hole here (not watertight)
-        wires.append(Part.makePolygon(list(points[:-1]) + [points[0]]))
+        # mesh points are float32: put them exactly on z, or Path.Area treats the contour as non-planar
+        flat = [FreeCAD.Vector(p.x, p.y, z) for p in points[:-1]]
+        wires.append(Part.makePolygon(flat + flat[:1]))
     return wires
 
 
@@ -105,7 +110,89 @@ def slice_plate(plate, quality):
 def slice_process(plate, process):
     """Full pipeline for plate with a process profile; each stage adds to the layers."""
     layers = slice_plate(plate, process.quality)
-    for i, layer in enumerate(layers):
-        width = process.quality.initial_layer_line_width if i == 0 else process.quality.line_width
+    widths = [process.quality.initial_layer_line_width if i == 0 else process.quality.line_width
+              for i in range(len(layers))]
+    for layer, width in zip(layers, widths):
         make_walls(layer, process.strength.wall_loops, width)
+    split_infill(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers)
+    for i, (layer, width) in enumerate(zip(layers, widths)):
+        make_infill(layer, i, process.strength, width)
     return layers
+
+
+# --- stage 4: skins and infill ---
+
+AREA_UNION, AREA_DIFFERENCE, AREA_INTERSECTION = 0, 1, 2
+POCKET_ZIGZAG, POCKET_LINE, POCKET_GRID, POCKET_TRIANGLE = 1, 5, 6, 7
+INFILL_WALL_OVERLAP = 0.15  # share of the line width the infill reaches into the walls (OrcaSlicer default)
+# process.json pattern name -> (Path.Area pocket mode, angle alternates per layer)
+# shortcut: gyroid, honeycomb, lightning, ... fall back to zigzag; add them as own generators when needed
+PATTERNS = {"crosshatch": (POCKET_ZIGZAG, True), "zig-zag": (POCKET_ZIGZAG, True),
+            "rectilinear": (POCKET_ZIGZAG, True), "line": (POCKET_LINE, True),
+            "grid": (POCKET_GRID, False), "triangles": (POCKET_TRIANGLE, False)}
+_line_factor = {}  # pocket mode -> line length x stepover / area, measured once
+
+
+def boolean(a, b, op):
+    """2D boolean of two regions (faces or None) as a region; one pair per Area, chains give wrong results."""
+    if a is None:
+        return b if op == AREA_UNION else None
+    if b is None:
+        return None if op == AREA_INTERSECTION else a
+    area = _area(a)
+    area.add(b, op=op)
+    shape = area.getShape()
+    return None if shape.isNull() or not shape.Wires else region(list(shape.Wires))
+
+
+def split_infill(layers, top_layers, bottom_layers):
+    """Split every layer's inner area into solid (skins) and sparse infill.
+    A spot is solid when one of the next top_layers above or bottom_layers below has no material there
+    (OrcaSlicer: discover_vertical_shells); beyond the first and last layer there is none."""
+    regions = [region(layer.wires) for layer in layers]
+    for i, layer in enumerate(layers):
+        covered = layer.inner
+        z = layer.z - layer.height / 2  # height of this layer's contours; Area only combines coplanar shapes
+        for j in [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]:
+            other = regions[j] if 0 <= j < len(layers) else None
+            if other is not None:
+                other = other.translated(FreeCAD.Vector(0, 0, z - other.BoundBox.ZMin))
+            covered = boolean(covered, other, AREA_INTERSECTION)
+            if covered is None:
+                break
+        layer.sparse = covered
+        layer.solid = boolean(layer.inner, covered, AREA_DIFFERENCE)
+    return layers
+
+
+def _factor(mode):
+    """Line length x stepover / area for a pocket mode, measured on a square (grid draws 2 directions, ...)."""
+    if mode not in _line_factor:
+        import Part
+        V = FreeCAD.Vector
+        size, step = 100.0, 5.0
+        square = Part.Face(Part.makePolygon([V(0, 0, 0), V(size, 0, 0), V(size, size, 0), V(0, size, 0), V(0, 0, 0)]))
+        lines = _area(square).makePocket(mode=mode, tool_radius=0.01, stepover=step, angle=45)
+        _line_factor[mode] = lines.Length * step / (size * size)
+    return _line_factor[mode]
+
+
+def fill(face, mode, density, width, angle):
+    """Toolpath wires filling face with lines of width at density (0..1)."""
+    if face is None or density <= 0:
+        return []
+    stepover = _factor(mode) * width / min(density, 1.0)
+    lines = _area(face).makePocket(mode=mode, tool_radius=width / 2, stepover=stepover, angle=angle,
+                                   extra_offset=-INFILL_WALL_OVERLAP * width)
+    return list(lines.Wires)
+
+
+def make_infill(layer, index, strength, width):
+    """layer.paths for solid skins (100 %) and sparse infill, angles turning by 90° per layer."""
+    turn = 90 if index % 2 else 0
+    mode, alternate = PATTERNS.get(strength.sparse_infill_pattern, (POCKET_ZIGZAG, True))
+    sparse_angle = 45 + (turn if alternate else 0)
+    layer.paths = [(w, "solid_infill") for w in fill(getattr(layer, "solid", None), POCKET_ZIGZAG, 1.0, width, 45 + turn)]
+    layer.paths += [(w, "sparse_infill") for w in fill(getattr(layer, "sparse", None), mode,
+                                                         strength.sparse_infill_density / 100, width, sparse_angle)]
+    return layer

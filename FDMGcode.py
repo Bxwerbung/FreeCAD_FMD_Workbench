@@ -113,9 +113,10 @@ def layer_paths(layer, process, first):
     for k in reversed(range(len(layer.walls))):
         speed = s.initial_layer_speed if first else (s.outer_wall_speed if k == 0 else s.inner_wall_speed)
         paths += [(wire_points(w), width, speed) for w in layer.walls[k]]
-    for points, kind in getattr(layer, "paths", []):  # later stages: infill, skins, support, ...
-        speed = s.initial_layer_speed if first else getattr(s, kind + "_speed", s.sparse_infill_speed)
-        paths.append((points, width, speed))
+    for wire, kind in layer.paths:  # infill, skins, support, ...
+        # kinds without an own speed in process.json (solid infill) print at inner wall speed
+        speed = s.initial_layer_speed if first else getattr(s, kind + "_speed", s.inner_wall_speed)
+        paths.append((wire_points(wire), width, speed))
     return paths
 
 

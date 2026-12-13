@@ -118,3 +118,60 @@ finally:
     FreeCAD.closeDocument(doc.Name)
 
 print("test_slicer walls: ok")
+
+# --- stage 4: skins and infill ---
+doc = FreeCAD.newDocument("FDMSlicerInfill")
+try:
+    job = FDMJob.get_or_create_job(doc)
+    plate = FDMJob.plates(job)[0]
+    # step: 20 x 20 x 4 base, 10 x 20 x 4 block on its left half
+    step = doc.addObject("Part::Feature", "Step")
+    step.Shape = Part.makeBox(20, 20, 4).fuse(Part.makeBox(10, 20, 8))
+    doc.recompute()
+    FDMJob.add_model(plate, step)
+    process = Process()
+    process.strength.wall_loops = 2
+    process.strength.top_shell_layers = 4
+    process.strength.bottom_shell_layers = 4
+    process.strength.sparse_infill_density = 20
+    process.strength.sparse_infill_pattern = "grid"
+    layers = FDMSlicer.slice_process(plate, process)
+    assert len(layers) == 40, len(layers)
+
+    def area(face):
+        return face.Area if face is not None else 0.0
+
+    for i in range(4):  # bottom skins: everything solid
+        assert layers[i].sparse is None and area(layers[i].solid) > 0, i
+    for i in range(36, 40):  # top skins of the block
+        assert layers[i].sparse is None and area(layers[i].solid) > 0, i
+    # layer 10 (z 2.0) in the base: the step top is 10 layers above, so no skin yet
+    assert layers[10].solid is None and area(layers[10].sparse) > 0
+    # layers 16..19 (just below the step top at z 4): right half solid, left half (block above) sparse
+    for i in range(16, 20):
+        solid_box = layers[i].solid.BoundBox
+        assert solid_box.XMin > -1 and area(layers[i].sparse) > 0, (i, solid_box)  # model centred: step at x > 0
+    # layer 25 in the block: sparse only again (material 4 layers below and above everywhere)
+    assert layers[25].solid is None
+
+    # sparse density: line length x width / area close to 20 %
+    width = process.quality.line_width
+    middle = layers[10]
+    sparse_len = sum(w.Length for w, kind in middle.paths if kind == "sparse_infill")
+    density = sparse_len * width / middle.sparse.Area
+    assert 0.15 < density < 0.25, density
+    # solid skin: about 100 %
+    bottom = layers[2]
+    solid_len = sum(w.Length for w, kind in bottom.paths if kind == "solid_infill")
+    density = solid_len * width / bottom.solid.Area
+    assert 0.85 < density < 1.15, density
+    # angles alternate: consecutive skin layers differ
+    d0 = [w for w, k in layers[1].paths if k == "solid_infill"][0].Edges[0]
+    d1 = [w for w, k in layers[2].paths if k == "solid_infill"][0].Edges[0]
+    v0 = d0.Vertexes[-1].Point - d0.Vertexes[0].Point
+    v1 = d1.Vertexes[-1].Point - d1.Vertexes[0].Point
+    assert abs(v0.normalize().dot(v1.normalize())) < 0.2, (v0, v1)  # about 90° apart
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
+print("test_slicer infill: ok")
