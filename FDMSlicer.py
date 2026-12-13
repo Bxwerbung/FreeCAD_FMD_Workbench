@@ -12,6 +12,9 @@ import Mesh
 import FDMJob
 
 MESH_DEFLECTION = 0.01  # mm; shapes are tessellated this finely before slicing, below printer accuracy
+# rad; the linear deflection already bounds the error, a fine angle only adds triangles on small rounds
+# (Benchy: 0.1 gave 440k triangles, 0.3 gives 76k, slicing about 3 times faster)
+MESH_ANGLE = 0.3
 CLOSE_TOLERANCE = 1e-3  # mm; a polyline whose ends are this close counts as closed
 CUT_SHIFT = 1e-3  # mm; a cut through a flat face is redone this much higher or lower (far below printing)
 RESOLUTION = 0.0125  # mm; contours are simplified to this deviation (OrcaSlicer's "resolution" default)
@@ -52,7 +55,7 @@ def world_mesh(link):
     import MeshPart
     import Part
     return MeshPart.meshFromShape(Shape=Part.getShape(link), LinearDeflection=MESH_DEFLECTION,
-                                  AngularDeflection=0.1)
+                                  AngularDeflection=MESH_ANGLE)
 
 
 def _simplify(xy, tol):
