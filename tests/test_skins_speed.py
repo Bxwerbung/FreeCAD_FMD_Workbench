@@ -1,4 +1,4 @@
-# Start: "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_skins_speed.py
+# Start: "C:\MyPrograms\FreeCAD 26.3\bin\FreeCADCmd.exe" tests\test_skins_speed.py
 # Top/bottom skins (split_infill, voxel and exact): time per mode and sane results on a part whose
 # middle layers repeat (tube) with a cone on top, so most layers need no skin.
 import json

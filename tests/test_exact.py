@@ -1,4 +1,4 @@
-# Start: "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_exact.py
+# Start: "C:\MyPrograms\FreeCAD 26.3\bin\FreeCADCmd.exe" tests\test_exact.py
 # Exact skins and overhangs (voxel mode off) give the same answers as the voxel analysis on simple shapes.
 import os
 import sys

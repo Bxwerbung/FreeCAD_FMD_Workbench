@@ -1,4 +1,4 @@
-# Start: "C:\Program Files\FreeCAD 1.1\bin\freecadcmd.exe" tests\test_i18n.py
+# Start: "C:\MyPrograms\FreeCAD 26.3\bin\FreeCADCmd.exe" tests\test_i18n.py
 import json
 import os
 import sys

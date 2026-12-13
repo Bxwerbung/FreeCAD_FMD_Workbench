@@ -31,5 +31,7 @@
 - Slicer-Pipeline, Mischansatz: exakte Umrisse (`slice()`) für Druckwege, Octree für Analyse (Überhang, Brücke, Decken, Stützen): `docs/slicer_pipeline.md`.
 
 ## Umgebung
-- FreeCAD 1.1 installiert unter `C:\Program Files\FreeCAD 1.1`, Kommandozeilen-Programm: `bin\freecadcmd.exe`.
+- FreeCAD 26.3 (arm64, Rechner hat Snapdragon-CPU) unter `C:\MyPrograms\FreeCAD 26.3`, ohne Installer, Kommandozeilen-Programm: `bin\FreeCADCmd.exe`. Benutzerordner bleibt `AppData\Roaming\FreeCAD\v1-1`.
+- FreeCAD 1.1 (x64) liegt noch unter `C:\Program Files\FreeCAD 1.1` als Rückfall.
+- Name des Aufgaben-Docks: `Tasks` in 1.1, `Std_TaskView` im Quellcode-Clone (`FDMPanel.add_dock` sucht beide).
 - Die Python-Module (`FreeCAD`, `Part`) gibt es nur innerhalb von FreeCAD. Tests müssen darüber laufen.
