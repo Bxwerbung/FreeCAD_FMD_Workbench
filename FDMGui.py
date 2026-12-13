@@ -218,6 +218,31 @@ class FDMAutoDropCommand:
         FreeCAD.ActiveDocument.recompute()
 
 
+class FDMSliceCommand:
+    """Slice the target plate (selected, else active, else first) and show the layer contours."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.slice.menu"), "ToolTip": tr("cmd.slice.tooltip")}
+
+    def IsActive(self):
+        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None
+
+    def Activated(self):
+        import time
+        import fdm_models
+        import FDMPanel  # imported here: FDMPanel imports FDMGui
+        import FDMPlate
+        import FDMSlicer
+        job = FDMJob.get_job(FreeCAD.ActiveDocument)
+        plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+        process = fdm_models.load_processes()[FDMPanel.selected_index("process")]
+        start = time.time()
+        layers = FDMSlicer.slice_plate(plate, process.quality)
+        FDMPlate.show_layers(layers)
+        FreeCAD.Console.PrintMessage("FDM: " + tr("msg.sliced", plate=plate.Label, layers=len(layers),
+                                                  seconds=f"{time.time() - start:.1f}") + "\n")
+
+
 class FDMCenterCommand:
     """Centre the selected models on the build plate in X and Y; height and rotation stay."""
 
@@ -299,6 +324,7 @@ Gui.addCommand("FDM_AutoDrop", FDMAutoDropCommand())
 Gui.addCommand("FDM_ImportModel", FDMImportModelCommand())
 Gui.addCommand("FDM_Move", FDMMoveCommand())
 Gui.addCommand("FDM_Center", FDMCenterCommand())
+Gui.addCommand("FDM_Slice", FDMSliceCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
 
@@ -312,6 +338,7 @@ COMMAND_KEYS = {
     "FDM_ImportModel": "cmd.importmodel",
     "FDM_Move": "cmd.move",
     "FDM_Center": "cmd.center",
+    "FDM_Slice": "cmd.slice",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",
 }

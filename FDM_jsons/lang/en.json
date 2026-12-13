@@ -34,5 +34,8 @@
   "cmd.importmodel.tooltip": "Loads STL, 3MF, OBJ, STEP and similar files without a Body and places them on the build plate",
   "cmd.importmodel.filter": "Model files",
   "cmd.center.menu": "Center",
-  "cmd.center.tooltip": "Centers the selected models on the build plate in X and Y; height and rotation stay"
+  "cmd.center.tooltip": "Centers the selected models on the build plate in X and Y; height and rotation stay",
+  "cmd.slice.menu": "Slice",
+  "cmd.slice.tooltip": "Cuts the models of the build plate (selected, else active) into layers and shows the contours",
+  "msg.sliced": "{plate}: {layers} layers in {seconds} s"
 }

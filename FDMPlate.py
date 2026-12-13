@@ -86,3 +86,45 @@ def set_label(text):
     if _node is not None:
         hide_plate()
         show_plate()
+
+
+# --- slice preview: contours of all layers as lines, also pure graphics ---
+_layers_node = None
+_layers_view = None
+
+
+def show_layers(layers):
+    """Draw the contours of the given FDMSlicer layers; replaces an earlier preview."""
+    global _layers_node, _layers_view
+    hide_layers()
+    if Gui.ActiveDocument is None:
+        return
+    points, counts = [], []
+    for layer in layers:
+        for wire in layer.wires:
+            ring = [v.Point for v in wire.OrderedVertexes]
+            points += [(p.x, p.y, p.z) for p in ring + ring[:1]]
+            counts.append(len(ring) + 1)
+    color = coin.SoBaseColor()
+    color.rgb.setValue(1.0, 0.55, 0.0)
+    coords = coin.SoCoordinate3()
+    coords.point.setValues(0, len(points), points)
+    lines = coin.SoLineSet()
+    lines.numVertices.setValues(0, len(counts), counts)
+    _layers_node = coin.SoSeparator()
+    for child in (color, coords, lines):
+        _layers_node.addChild(child)
+    _layers_view = Gui.ActiveDocument.ActiveView
+    _layers_view.getSceneGraph().addChild(_layers_node)
+
+
+def hide_layers():
+    global _layers_node, _layers_view
+    if _layers_node is None:
+        return
+    try:
+        _layers_view.getSceneGraph().removeChild(_layers_node)
+    except Exception:
+        pass  # view was closed in the meantime
+    _layers_node = None
+    _layers_view = None

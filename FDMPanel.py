@@ -226,6 +226,12 @@ def show_panel(key=None):
         _docks[k].raise_()
 
 
+def selected_index(key):
+    """Index of the entry chosen in panel key ("printer", "process"); 0 while the panel was never built."""
+    dock = _docks.get(key)
+    return (dock.widget().widget().property("index") or 0) if dock else 0
+
+
 def hide_panel():
     for dock in _docks.values():
         dock.hide()
