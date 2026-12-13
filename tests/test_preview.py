@@ -47,6 +47,27 @@ try:
     for view, stage in (("cut", "cut"), ("sliced", "paths"), ("gcode", "gcode")):
         nodes = FDMPlate._layer_nodes(view, FDMPipeline.run(plate, stage, settings), 0.42, (0, 0))
         assert len(nodes) == 50 and all(n.getNumChildren() > 0 for n in nodes), (view, len(nodes))
+
+    # switching views: the nodes of a view are reused while the result stays the same object
+    from types import SimpleNamespace
+    from pivy import coin
+    scene = coin.SoSeparator()
+    gui = FDMPlate.Gui
+    FDMPlate.Gui = SimpleNamespace(ActiveDocument=SimpleNamespace(
+        ActiveView=SimpleNamespace(getSceneGraph=lambda: scene)))
+    try:
+        cut = FDMPipeline.run(plate, "cut", settings)
+        FDMPlate.show_view("cut", cut, 0.42)
+        first, z = FDMPlate.layer_nodes, list(FDMPlate.layer_z)
+        FDMPlate.show_view("gcode", FDMPipeline.run(plate, "gcode", settings), 0.42)
+        FDMPlate.show_view("cut", cut, 0.42)
+        assert FDMPlate.layer_nodes is first and FDMPlate.layer_z == z  # reused, not rebuilt
+        FDMPlate.show_view("cut", list(cut), 0.42)
+        assert FDMPlate.layer_nodes is not first  # another result: built again
+        assert scene.getNumChildren() == 1  # the old view was removed
+    finally:
+        FDMPlate.hide_view()
+        FDMPlate.Gui = gui
 finally:
     FDMPipeline.invalidate()
     FreeCAD.closeDocument(doc.Name)

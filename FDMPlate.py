@@ -159,6 +159,7 @@ _layer_switches = []  # one SoSwitch around each layer node: the layer range sli
 _view_layers = None  # (name, result, width) of the shown view, for the path scrubber of the sliced view
 _scrub = None        # SoSeparator for the partly printed top layer and the nozzle
 _moves = {}          # layer index -> print_moves of the sliced view; slider steps must not re-order paths
+_built = {}          # view name -> (result, width, offset, layer nodes, layer_z): switching back reuses the nodes
 _model_state = {}    # link name -> (Visibility, Transparency) before the models were hidden
 
 
@@ -297,7 +298,8 @@ def show_view(name, result=None, width=0.4, offset=(0.0, 0.0)):
     """Show one stage view: "model" (only the models), "cut" (layers of FDMSlicer.cut_stage),
     "sliced" (layers of path_stage) or "gcode" (text of make_gcode, offset = FDMGcode.origin_offset).
     width: line width for the sliced tubes. result None: the view stays empty.
-    shortcut: the whole view is rebuilt on every call; cache the nodes per result if switching gets slow."""
+    The nodes are kept per view and reused while the pipeline returns the same result object
+    (a recomputed stage is a new object, so it is rebuilt)."""
     global _switch, _switch_view, layer_nodes, _layer_switches, _view_layers, _scrub
     hide_view()
     if Gui.ActiveDocument is None:
@@ -306,7 +308,13 @@ def show_view(name, result=None, width=0.4, offset=(0.0, 0.0)):
     if name == "model" or result is None:
         return
     root = coin.SoSeparator()
-    layer_nodes = _layer_nodes(name, result, width, offset)
+    built = _built.get(name)
+    if built is not None and built[0] is result and built[1:3] == (width, tuple(offset)):
+        layer_nodes = built[3]
+        layer_z[:] = built[4]
+    else:
+        layer_nodes = _layer_nodes(name, result, width, offset)
+        _built[name] = (result, width, tuple(offset), layer_nodes, list(layer_z))
     _layer_switches = []
     for node in layer_nodes:
         layer_switch = coin.SoSwitch()
