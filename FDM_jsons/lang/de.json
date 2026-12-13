@@ -80,6 +80,7 @@
   "region.bridge": "Brücke",
   "region.overhang": "Überhang (mit Stützen)",
   "region.none": "Überhang ohne Stützen",
+  "region.empty": "Leer (nicht drucken)",
   "panel.path": "Weg",
   "path.length": "Weglänge",
   "path.part": "Wegteil",

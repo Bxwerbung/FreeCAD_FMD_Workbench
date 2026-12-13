@@ -559,7 +559,7 @@ def make_infill(layer, index, strength, width):
 
 # --- region overrides: the user changes single regions of the cut view (FDMRegions) ---
 
-INFILL_KINDS = ["sparse", "solid", "bridge"]  # infill regions can become one another
+INFILL_KINDS = ["sparse", "solid", "bridge", "empty"]  # infill regions can become one another, or be left out
 OVERHANG_KINDS = ["overhang", "none"]         # an overhang can be told to need no support
 
 
@@ -615,7 +615,7 @@ def apply_overrides(layers, overrides):
                                  o.get("pattern", pattern or "crosshatch")))
         elif target in ("sparse", "solid", "overhang"):
             setattr(layer, target, boolean(getattr(layer, target), face, AREA_UNION))
-        # "none": an overhang left out, so no support grows under it
+        # "none": an overhang left out, so no support grows under it; "empty": an infill region left unprinted
     return layers
 
 

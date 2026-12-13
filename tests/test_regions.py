@@ -68,6 +68,12 @@ try:
     doc = FreeCAD.openDocument(path)
     plate = FDMJob.plates(FDMJob.get_job(doc))[0]
     assert FDMJob.region_overrides(plate)[0]["kind"] == "bridge"
+
+    # sparse -> empty: the region is gone, the layer prints no infill there
+    FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "empty"}])
+    emptied = FDMPipeline.run(plate, "paths", settings)[25]
+    assert FDMSlicer.layer_regions(emptied) == []
+    assert not {k for _, k in emptied.paths} & {"sparse_infill", "solid_infill", "bridge"}
 finally:
     FDMPipeline.uninstall_observer()
     FDMPipeline.invalidate()

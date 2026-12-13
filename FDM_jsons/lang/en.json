@@ -80,6 +80,7 @@
   "region.bridge": "Bridge",
   "region.overhang": "Overhang (with support)",
   "region.none": "Overhang without support",
+  "region.empty": "Empty (not printed)",
   "panel.path": "Path",
   "path.length": "Path length",
   "path.part": "Path part",
