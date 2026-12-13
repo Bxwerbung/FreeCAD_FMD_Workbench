@@ -40,5 +40,12 @@
   "msg.sliced": "{plate}: {layers} Schichten in {seconds} s",
   "cmd.gcode.menu": "G-Code exportieren",
   "cmd.gcode.tooltip": "Slicet die Druckplatte (gewählte, sonst aktive) und speichert sie als G-Code-Datei",
-  "msg.gcode_saved": "G-Code gespeichert: {path} ({layers} Schichten)"
+  "msg.gcode_saved": "G-Code gespeichert: {path} ({layers} Schichten)",
+  "progress.slicing": "Slicen: {stage}",
+  "progress.layers": "Schichten schneiden",
+  "progress.walls": "Wände",
+  "progress.skins": "Deck- und Bodenschichten",
+  "progress.overhangs": "Überhänge und Brücken",
+  "progress.infill": "Infill",
+  "progress.support": "Stützen"
 }

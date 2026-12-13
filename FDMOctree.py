@@ -176,7 +176,7 @@ def mask_to_region(mask, grid, z, row0=0, col0=0):
     return shape if not shape.isNull() and shape.Faces else None
 
 
-def analyse(layers, threshold_angle, rasters):
+def analyse(layers, threshold_angle, rasters, tick=lambda: None):
     """Per layer: (overhang region or None, [(bridge region, angle)]).
     A voxel overhangs when the layer below has no material within height / tan(threshold_angle)
     (OrcaSlicer's support_threshold_angle); it floats when nothing is right below it. A floating group
@@ -186,6 +186,7 @@ def analyse(layers, threshold_angle, rasters):
     result = []
     below = None
     for i, layer in enumerate(layers):
+        tick()
         here = rasters.get(i)[0] if grid is not None else None
         if below is None or here is None:
             result.append((None, []))

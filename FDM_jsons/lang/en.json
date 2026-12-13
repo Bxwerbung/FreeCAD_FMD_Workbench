@@ -40,5 +40,12 @@
   "msg.sliced": "{plate}: {layers} layers in {seconds} s",
   "cmd.gcode.menu": "Export G-code",
   "cmd.gcode.tooltip": "Slices the build plate (selected, else active) and saves it as a G-code file",
-  "msg.gcode_saved": "G-code saved: {path} ({layers} layers)"
+  "msg.gcode_saved": "G-code saved: {path} ({layers} layers)",
+  "progress.slicing": "Slicing: {stage}",
+  "progress.layers": "cutting layers",
+  "progress.walls": "walls",
+  "progress.skins": "top and bottom skins",
+  "progress.overhangs": "overhangs and bridges",
+  "progress.infill": "infill",
+  "progress.support": "support"
 }

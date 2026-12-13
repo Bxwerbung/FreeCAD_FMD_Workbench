@@ -159,7 +159,29 @@ def make_walls(layer, wall_loops, line_width):
     return layer
 
 
-def slice_plate(plate, quality):
+class _Progress:
+    """FreeCAD's own progress bar (status bar in the GUI, console in freecadcmd) for one stage."""
+
+    def __init__(self, key, steps):
+        from FDMi18n import tr
+        self.bar = FreeCAD.Base.ProgressIndicator()
+        self.bar.start(tr("progress.slicing", stage=tr(key)), max(int(steps), 1))
+
+    def tick(self):
+        self.bar.next()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.bar.stop()
+
+
+def _none():
+    pass
+
+
+def slice_plate(plate, quality, tick=_none):
     """All layers of the models on plate; quality is the process's Quality section (layer heights)."""
     links = [o for o in FDMJob.models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]
     if not links:
@@ -170,6 +192,7 @@ def slice_plate(plate, quality):
     first = quality.initial_layer_print_height
     layers = []
     for i, top in enumerate(layer_tops(mesh.BoundBox.ZMax, quality.layer_height, first)):
+        tick()
         height = first if i == 0 else quality.layer_height
         # cut in the middle of the layer: never exactly on a flat top or bottom face
         wires, rings = contours(mesh, top - height / 2)
@@ -179,21 +202,31 @@ def slice_plate(plate, quality):
 
 def slice_process(plate, process):
     """Full pipeline for plate with a process profile; each stage adds to the layers."""
-    layers = slice_plate(plate, process.quality)
+    links = [o for o in FDMJob.models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]
+    height = max((FDMJob._bound_box(link).ZMax for link in links), default=0)
+    with _Progress("progress.layers", height / process.quality.layer_height + 1) as bar:
+        layers = slice_plate(plate, process.quality, bar.tick)
     widths = [process.quality.initial_layer_line_width if i == 0 else process.quality.line_width
               for i in range(len(layers))]
-    for layer, width in zip(layers, widths):
-        make_walls(layer, process.strength.wall_loops, width)
+    with _Progress("progress.walls", len(layers)) as bar:
+        for layer, width in zip(layers, widths):
+            make_walls(layer, process.strength.wall_loops, width)
+            bar.tick()
     import FDMOctree
     # voxels of half a line width: finer than anything the nozzle can print separately
     rasters = FDMOctree.Rasters(layers, process.quality.line_width / 2,
                                 keep=process.strength.top_shell_layers + process.strength.bottom_shell_layers + 4)
-    split_infill(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers, rasters)
-    find_overhangs(layers, process.support.support_threshold_angle, rasters)
-    for i, (layer, width) in enumerate(zip(layers, widths)):
-        make_infill(layer, i, process.strength, width)
+    with _Progress("progress.skins", len(layers)) as bar:
+        split_infill(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers, rasters, bar.tick)
+    with _Progress("progress.overhangs", len(layers)) as bar:
+        find_overhangs(layers, process.support.support_threshold_angle, rasters, bar.tick)
+    with _Progress("progress.infill", len(layers)) as bar:
+        for i, (layer, width) in enumerate(zip(layers, widths)):
+            make_infill(layer, i, process.strength, width)
+            bar.tick()
     if process.support.enable_support:
-        make_support(layers, process.quality.line_width)
+        with _Progress("progress.support", len(layers)) as bar:
+            make_support(layers, process.quality.line_width, bar.tick)
     make_skirt_brim(layers, process.others, process.quality.initial_layer_line_width)
     make_ironing(layers, process.quality.ironing_type, process.quality.line_width)
     return layers
@@ -223,7 +256,7 @@ def boolean(a, b, op):
     return _faces(area.getShape())
 
 
-def split_infill(layers, top_layers, bottom_layers, rasters):
+def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
     """Split every layer's inner area into solid (skins) and sparse infill.
     A spot is solid when one of the next top_layers above or bottom_layers below has no material there
     (OrcaSlicer: discover_vertical_shells); beyond the first and last layer there is none.
@@ -232,6 +265,7 @@ def split_infill(layers, top_layers, bottom_layers, rasters):
     import FDMOctree
     grid = rasters.grid
     for i, layer in enumerate(layers):
+        tick()
         layer.sparse = layer.solid = layer.top = None
         if layer.inner is None or grid is None:
             continue
@@ -272,10 +306,10 @@ def fill(face, mode, density, width, angle):
     return list(lines.Wires)
 
 
-def find_overhangs(layers, threshold_angle, rasters):
+def find_overhangs(layers, threshold_angle, rasters, tick=_none):
     """Stage 5: fill layer.overhang and layer.bridges from the voxel analysis (FDMOctree)."""
     import FDMOctree
-    analysis = FDMOctree.analyse(layers, threshold_angle, rasters)
+    analysis = FDMOctree.analyse(layers, threshold_angle, rasters, tick)
     for layer, (overhang, bridges) in zip(layers, analysis):
         layer.overhang = overhang
         layer.bridges = []
@@ -323,12 +357,13 @@ def _grown(face, distance):
     return _faces(shape)
 
 
-def make_support(layers, line_width):
+def make_support(layers, line_width, tick=_none):
     """layer.support: region under overhangs, walked down to the plate (or onto the model), kept
     SUPPORT_XY_GAP away from the model and SUPPORT_TOP_GAP_LAYERS below the overhang.
     shortcut: 'normal' support only, no tree support, no interface layers; add them as own steps."""
     carry = None
     for j in reversed(range(len(layers))):
+        tick()
         layer = layers[j]
         z = layer.z - layer.height / 2
         source = j + 1 + SUPPORT_TOP_GAP_LAYERS
