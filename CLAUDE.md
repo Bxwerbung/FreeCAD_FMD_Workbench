@@ -12,7 +12,7 @@
 - `FDMPlate.py`: Raster der Druckplatte als reine Grafik in der 3D-Ansicht, Maße vom im Panel gewählten Drucker; Stufen-Ansichten (`show_view`: Modell, Boolisch-Pattern, Sliced, G-Code) mit Röhren-Mesh (`tube_mesh`). Ansicht und Modus Auto/Manuell als Combos in der Toolbar (`FDMGui`).
 - `FDMJob.py`: Job-Struktur im Dokument: FDM Job -> Druckplatten -> Ordner "Modelle" -> `App::Link` auf die Originale (Originale bleiben unabhängig, Änderungen kommen über den Link an).
 - `FDMSliders.py`: Layer-Doppelschieber rechts an der 3D-Ansicht (Boolisch, Sliced, G-Code) und Weg-Schieber mit Abspielen und Düse (Sliced), Logik in `FDMPlate.set_layer_range` / `set_progress`.
-- `FDMPipeline.py`: Slicer-Stufen cut -> paths -> gcode mit Zwischenspeicher je Druckplatte (`run`, `next_stage`, `invalidate`).
+- `FDMPipeline.py`: Slicer-Stufen layers -> walls -> cut -> infill -> support -> paths -> gcode mit Zwischenspeicher je Druckplatte (`run`, `next_stage`, `invalidate`); geänderte Einstellungen rechnen nur ab der betroffenen Stufe neu.
 - `FDMSlicer.py` / `FDMOctree.py` / `FDMGcode.py`: Slicer (`cut_stage`, `path_stage`), Voxel-Analyse, G-Code (`;TYPE`, `read_gcode`).
 - `FDMPanel.py`: Seitenleiste mit Drucker-, Düsen- und Prozessauswahl.
 - `fdm_models/`: Datenmodelle, je JSON-Datei ein Modul (`printer.py`, `filament.py`, `process.py`), gemeinsame Prüf-Hilfen in `common.py`. Name `fdm_models` statt `models`, weil alle Mod-Ordner im selben Python-Suchpfad liegen.

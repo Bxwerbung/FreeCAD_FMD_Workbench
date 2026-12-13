@@ -14,7 +14,8 @@ from fdm_models.process import Process
 
 # count how often each stage really runs
 calls = []
-for name in ("cut_stage", "path_stage"):
+FINE = ["cut_layers", "cut_walls", "cut_analyse", "path_infill", "path_support", "path_extras"]
+for name in FINE:
     def counted(*args, _f=getattr(FDMSlicer, name), _n=name):
         calls.append(_n)
         return _f(*args)
@@ -32,24 +33,46 @@ try:
 
     # only up to the stage asked for
     cut = FDMPipeline.run(plate, "cut", settings)
-    assert calls == ["cut_stage"] and set(FDMPipeline.results[plate.Name]) == {"cut"}
+    assert calls == FINE[:3] and set(FDMPipeline.results[plate.Name]) == {"layers", "walls", "cut"}, calls
     assert len(cut) == 50 and all(l.paths == [] for l in cut)
 
     # next stages reuse the cache: cut is not computed again, the cut layers stay without paths
-    assert FDMPipeline.next_stage(plate, settings) == "paths"
-    assert FDMPipeline.next_stage(plate, settings) == "gcode"
-    assert calls == ["cut_stage", "path_stage"], calls
+    assert FDMPipeline.next_stage(plate, settings) == "infill"  # one fine stage
+    assert calls == FINE[:4], calls
+    assert FDMPipeline.next_stage(plate, settings, FDMPipeline.VIEW_ENDS) == "paths"  # up to the next view
+    assert FDMPipeline.next_stage(plate, settings, FDMPipeline.VIEW_ENDS) == "gcode"
+    assert calls == FINE, calls
+    assert FDMPipeline.last_done(plate, "paths") == "paths"
     assert all(l.paths == [] and l.pre == [] for l in cut)
     assert any(l.paths for l in FDMPipeline.results[plate.Name]["paths"])
     gcode = FDMPipeline.run(plate, "gcode", settings)
     assert gcode.startswith("; generated") and ";LAYER:49" in gcode
-    assert FDMPipeline.next_stage(plate, settings) == "gcode" and len(calls) == 2  # all done: nothing runs
+    assert FDMPipeline.next_stage(plate, settings) == "gcode" and len(calls) == 6  # all done: nothing runs
+
+    # a changed setting redoes only the stages from the first one it affects
+    import copy
+    denser = copy.deepcopy(settings)
+    denser[1].strength.sparse_infill_density = 40
+    assert FDMPipeline.first_changed(settings, denser) == "infill"
+    del calls[:]
+    FDMPipeline.run(plate, "gcode", denser)
+    assert calls == FINE[3:], calls  # layers, walls and cut are kept
+    fast = copy.deepcopy(denser)
+    fast[1].speed.outer_wall_speed = 30
+    del calls[:]
+    FDMPipeline.run(plate, "gcode", fast)
+    assert calls == [] and FDMPipeline.first_changed(denser, fast) == "gcode"
+    loops = copy.deepcopy(fast)
+    loops[1].strength.wall_loops = 3
+    assert FDMPipeline.first_changed(fast, loops) == "walls"
+    FDMPipeline.invalidate(plate, "support")
+    assert set(FDMPipeline.results[plate.Name]) == {"layers", "walls", "cut", "infill"}
 
     # invalidate empties the cache, the next run computes again
     FDMPipeline.invalidate(plate)
     assert plate.Name not in FDMPipeline.results
     FDMPipeline.run(plate, "paths", settings)
-    assert calls[2:] == ["cut_stage", "path_stage"], calls
+    assert calls[-6:] == FINE, calls
     FDMPipeline.invalidate()
     assert FDMPipeline.results == {}
 

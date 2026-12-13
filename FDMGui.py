@@ -243,11 +243,37 @@ class FDMSliceCommand:
             stage = "gcode"
             FDMPipeline.run(plate, stage, settings)
         else:
-            stage = FDMPipeline.next_stage(plate, settings)
-        layers = FDMPipeline.results[plate.Name]["cut"]
-        FreeCAD.Console.PrintMessage("FDM: " + tr("msg.sliced", plate=plate.Label, layers=len(layers),
-                                                  seconds=f"{time.time() - start:.1f}") + "\n")
-        set_view(next(v for v, s in VIEW_STAGES.items() if s == stage))
+            stage = FDMPipeline.next_stage(plate, settings, FDMPipeline.VIEW_ENDS)
+        _sliced(plate, stage, start)
+
+
+def _sliced(plate, stage, start):
+    """Report a finished stage in the console and status bar and show the view it belongs to."""
+    import time
+    import FDMPipeline
+    layers = FDMPipeline.results[plate.Name]["layers"]
+    FreeCAD.Console.PrintMessage("FDM: " + tr("msg.sliced", plate=plate.Label, layers=len(layers),
+                                              seconds=f"{time.time() - start:.1f}") + "\n")
+    Gui.getMainWindow().statusBar().showMessage("FDM: " + tr("msg.stage", stage=tr("stage." + stage)))
+    set_view(STAGE_VIEW[stage])
+
+
+class FDMNextStageCommand:
+    """Manual mode: compute only the next fine slicer stage (FDMPipeline.STAGES) of the target plate."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.nextstage.menu"), "ToolTip": tr("cmd.nextstage.tooltip")}
+
+    def IsActive(self):
+        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None and setting("Mode") == "manual"
+
+    def Activated(self):
+        import time
+        import FDMPipeline
+        job = FDMJob.get_job(FreeCAD.ActiveDocument)
+        plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+        start = time.time()
+        _sliced(plate, FDMPipeline.next_stage(plate, _slice_settings()), start)
 
 
 def _slice_settings():
@@ -266,7 +292,10 @@ def _slice_settings():
 # --- toolbar: stage view and auto/manual mode ---
 PARAMS = "User parameter:BaseApp/Preferences/Mod/FDM"
 MODES = ["auto", "manual"]
-VIEW_STAGES = {"cut": "cut", "sliced": "paths", "gcode": "gcode"}  # view -> FDMPipeline stage
+VIEW_STAGES = {"cut": "cut", "sliced": "paths", "gcode": "gcode"}  # view -> last FDMPipeline stage it shows
+# fine stage -> view that shows it; layers/walls/cut have no paths yet beyond the walls, the cut view fits them
+STAGE_VIEW = {"layers": "cut", "walls": "cut", "cut": "cut", "infill": "sliced", "support": "sliced",
+              "paths": "sliced", "gcode": "gcode"}
 _boxes = {}  # "View"/"Mode" -> QComboBox in the FDM toolbar
 _box_actions = []  # toolbar actions of the boxes, removed again on Deactivated
 
@@ -340,7 +369,9 @@ def show_stage_view():
     printer, process, filament = _slice_settings()
     if setting("Mode") == "auto":
         FDMPipeline.run(plate, VIEW_STAGES[name], (printer, process, filament))
-    result = FDMPipeline.results.get(plate.Name, {}).get(VIEW_STAGES[name])
+    # manual mode: the latest stage computed so far (sliced view with only walls, ...); G-code only when done
+    stage = VIEW_STAGES[name] if name == "gcode" else FDMPipeline.last_done(plate, VIEW_STAGES[name])
+    result = FDMPipeline.results.get(plate.Name, {}).get(stage)
     if result is None:
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.slice_first", plate=plate.Label) + "\n")
     FDMPlate.show_view(name, result, process.quality.line_width, FDMGcode.origin_offset(printer))
@@ -454,6 +485,7 @@ Gui.addCommand("FDM_ImportModel", FDMImportModelCommand())
 Gui.addCommand("FDM_Move", FDMMoveCommand())
 Gui.addCommand("FDM_Center", FDMCenterCommand())
 Gui.addCommand("FDM_Slice", FDMSliceCommand())
+Gui.addCommand("FDM_NextStage", FDMNextStageCommand())
 Gui.addCommand("FDM_ExportGcode", FDMExportGcodeCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
@@ -469,6 +501,7 @@ COMMAND_KEYS = {
     "FDM_Move": "cmd.move",
     "FDM_Center": "cmd.center",
     "FDM_Slice": "cmd.slice",
+    "FDM_NextStage": "cmd.nextstage",
     "FDM_ExportGcode": "cmd.gcode",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",

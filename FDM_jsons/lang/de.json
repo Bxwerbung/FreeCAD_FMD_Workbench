@@ -54,5 +54,15 @@
   "view.gcode": "G-Code-Vorschau",
   "mode.auto": "Auto",
   "mode.manual": "Manuell",
-  "msg.slice_first": "{plate}: noch nicht gerechnet, erst slicen"
+  "msg.slice_first": "{plate}: noch nicht gerechnet, erst slicen",
+  "cmd.nextstage.menu": "Nächste Stufe",
+  "cmd.nextstage.tooltip": "Manueller Modus: rechnet nur die nächste Slicer-Stufe der Druckplatte",
+  "msg.stage": "Stufe {stage} fertig",
+  "stage.layers": "Schichten",
+  "stage.walls": "Wände",
+  "stage.cut": "Haut und Überhänge",
+  "stage.infill": "Infill",
+  "stage.support": "Stützen",
+  "stage.paths": "Skirt, Brim und Ironing",
+  "stage.gcode": "G-Code"
 }

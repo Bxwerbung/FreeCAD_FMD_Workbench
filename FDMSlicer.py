@@ -210,18 +210,24 @@ def _widths(layers, process):
             for i in range(len(layers))]
 
 
-def cut_stage(plate, process):
-    """Contours, walls, skins and overhangs/bridges of all layers ("Boolean pattern" view).
-    Walls are made here because split_infill needs layer.inner; the sliced view shows them."""
+def cut_layers(plate, process):
+    """Contours of all layers (first fine stage, see FDMPipeline.STAGES)."""
     links = [o for o in FDMJob.models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]
     height = max((FDMJob._bound_box(link).ZMax for link in links), default=0)
     with _Progress("progress.layers", height / process.quality.layer_height + 1) as bar:
-        layers = slice_plate(plate, process.quality, bar.tick)
-    widths = _widths(layers, process)
+        return slice_plate(plate, process.quality, bar.tick)
+
+
+def cut_walls(layers, process):
     with _Progress("progress.walls", len(layers)) as bar:
-        for layer, width in zip(layers, widths):
+        for layer, width in zip(layers, _widths(layers, process)):
             make_walls(layer, process.strength.wall_loops, width)
             bar.tick()
+    return layers
+
+
+def cut_analyse(layers, process):
+    """Skins and overhangs/bridges from the voxel rasters."""
     import FDMOctree
     # voxels of half a line width: finer than anything the nozzle can print separately
     rasters = FDMOctree.Rasters(layers, process.quality.line_width / 2,
@@ -233,19 +239,37 @@ def cut_stage(plate, process):
     return layers
 
 
-def path_stage(layers, process):
-    """Infill, support, skirt/brim and ironing on the layers of cut_stage; changes them in place."""
-    widths = _widths(layers, process)
+def cut_stage(plate, process):
+    """Contours, walls, skins and overhangs/bridges of all layers ("Boolean pattern" view).
+    Walls are made here because split_infill needs layer.inner; the sliced view shows them."""
+    return cut_analyse(cut_walls(cut_layers(plate, process), process), process)
+
+
+def path_infill(layers, process):
     with _Progress("progress.infill", len(layers)) as bar:
-        for i, (layer, width) in enumerate(zip(layers, widths)):
+        for i, (layer, width) in enumerate(zip(layers, _widths(layers, process))):
             make_infill(layer, i, process.strength, width)
             bar.tick()
+    return layers
+
+
+def path_support(layers, process):
     if process.support.enable_support:
         with _Progress("progress.support", len(layers)) as bar:
             make_support(layers, process.quality.line_width, bar.tick)
+    return layers
+
+
+def path_extras(layers, process):
+    """Skirt/brim and ironing."""
     make_skirt_brim(layers, process.others, process.quality.initial_layer_line_width)
     make_ironing(layers, process.quality.ironing_type, process.quality.line_width)
     return layers
+
+
+def path_stage(layers, process):
+    """Infill, support, skirt/brim and ironing on the layers of cut_stage; changes them in place."""
+    return path_extras(path_support(path_infill(layers, process), process), process)
 
 
 # --- stage 4: skins and infill ---

@@ -54,5 +54,15 @@
   "view.gcode": "G-code preview",
   "mode.auto": "Auto",
   "mode.manual": "Manual",
-  "msg.slice_first": "{plate}: not computed yet, slice first"
+  "msg.slice_first": "{plate}: not computed yet, slice first",
+  "cmd.nextstage.menu": "Next stage",
+  "cmd.nextstage.tooltip": "Manual mode: computes only the next slicer stage of the build plate",
+  "msg.stage": "Stage {stage} done",
+  "stage.layers": "layers",
+  "stage.walls": "walls",
+  "stage.cut": "skins and overhangs",
+  "stage.infill": "infill",
+  "stage.support": "support",
+  "stage.paths": "skirt, brim and ironing",
+  "stage.gcode": "G-code"
 }

@@ -141,9 +141,9 @@ def _process_page(index):
             old.widget().deleteLater()
         i = box.currentIndex()
         holder.addWidget(_section_form(processes[i], sections[tabs.currentIndex()],
-                                       lambda: (fdm_models.save_processes(processes), FDMPipeline.invalidate())))
+                                       lambda: fdm_models.save_processes(processes)))
         page.setProperty("index", i)
-        FDMPipeline.invalidate()
+        # no invalidate: FDMPipeline.run compares the settings and redoes only the stages a change affects
 
     box.setCurrentIndex(min(index, len(processes) - 1))
     box.currentIndexChanged.connect(show)

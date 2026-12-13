@@ -1,25 +1,50 @@
-"""Slicer stages with a cache per build plate: cut -> paths -> gcode. No GUI.
+"""Slicer stages with a cache per build plate. No GUI.
 
-settings = (printer, process, filament), as FDMGui._slice_settings returns them.
+Fine stages: layers -> walls -> cut -> infill -> support -> paths -> gcode. "cut" ends the Boolean pattern view
+(skins, overhangs, bridges), "paths" ends the sliced view (skirt/brim, ironing); each stage adds to a copy of the
+layers of the stage before, so every cached stage keeps its own state.
+settings = (printer, process, filament), as FDMGui._slice_settings returns them. A run with other settings than
+the cached ones drops only the stages from the earliest one a changed field affects (FIELD_STAGE).
 shortcut: results only live in RAM, a reopened document is sliced again; store them in the file if that gets slow.
 """
 import copy
+import dataclasses
 
-STAGES = ["cut", "paths", "gcode"]
-results = {}  # plate.Name -> {stage: result}; cut/paths: list of FDMSlicer.Layer, gcode: text
+STAGES = ["layers", "walls", "cut", "infill", "support", "paths", "gcode"]
+VIEW_ENDS = ["cut", "paths", "gcode"]  # last stage of each stage view; manual Slice runs to the next of them
+results = {}  # plate.Name -> {stage: result}; gcode: text, the others: list of FDMSlicer.Layer
+_used = {}    # plate.Name -> settings the cached results were made with
+
+# process field -> first stage it changes; fields not listed use their section's entry in SECTION_STAGE
+FIELD_STAGE = {"wall_loops": "walls", "top_shell_layers": "cut", "bottom_shell_layers": "cut",
+               "support_threshold_angle": "cut", "seam_position": "gcode", "ironing_type": "paths"}
+SECTION_STAGE = {"quality": "layers", "strength": "infill", "speed": "gcode", "support": "support",
+                 "multimaterial": "gcode", "others": "paths"}
 
 
-def _cut(plate, settings, _):
-    import FDMSlicer
-    return FDMSlicer.cut_stage(plate, settings[1])
-
-
-def _paths(plate, settings, cut):
-    import FDMSlicer
-    layers = [copy.copy(layer) for layer in cut]  # the cut view keeps its own layers
+def _copy_layers(layers):
+    """Copies of the layers whose lists can grow without touching the originals."""
+    out = []
     for layer in layers:
-        layer.pre = list(layer.pre)
-    return FDMSlicer.path_stage(layers, settings[1])
+        new = copy.copy(layer)
+        for f in dataclasses.fields(layer):
+            value = getattr(layer, f.name)
+            if isinstance(value, list):
+                setattr(new, f.name, list(value))
+        out.append(new)
+    return out
+
+
+def _slicer(name):
+    def stage(plate, settings, before):
+        import FDMSlicer
+        return getattr(FDMSlicer, name)(_copy_layers(before), settings[1])
+    return stage
+
+
+def _layers(plate, settings, _):
+    import FDMSlicer
+    return FDMSlicer.cut_layers(plate, settings[1])
 
 
 def _gcode(plate, settings, layers):
@@ -28,11 +53,34 @@ def _gcode(plate, settings, layers):
     return FDMGcode.make_gcode(layers, process, printer, filament)
 
 
-_RUN = {"cut": _cut, "paths": _paths, "gcode": _gcode}
+_RUN = {"layers": _layers, "walls": _slicer("cut_walls"), "cut": _slicer("cut_analyse"),
+        "infill": _slicer("path_infill"), "support": _slicer("path_support"), "paths": _slicer("path_extras"),
+        "gcode": _gcode}
+
+
+def first_changed(old, new):
+    """Earliest stage that settings new change against old (None: nothing changed)."""
+    if old is None:
+        return None
+    stages = []
+    if old[0] != new[0] or old[2] != new[2]:  # printer, filament: only the G-code uses them
+        stages.append("gcode")
+    for section in SECTION_STAGE:
+        a, b = getattr(old[1], section, None), getattr(new[1], section, None)
+        if a == b:
+            continue
+        for f in dataclasses.fields(b) if dataclasses.is_dataclass(b) else []:
+            if getattr(a, f.name, None) != getattr(b, f.name):
+                stages.append(FIELD_STAGE.get(f.name, SECTION_STAGE[section]))
+    return min(stages, key=STAGES.index) if stages else None
 
 
 def run(plate, upto, settings):
-    """Result of stage upto; earlier stages are computed only when not cached."""
+    """Result of stage upto; earlier stages are computed only when not cached with the same settings."""
+    changed = first_changed(_used.get(plate.Name), settings)
+    if changed is not None:
+        invalidate(plate, changed)
+    _used[plate.Name] = copy.deepcopy(settings)
     done = results.setdefault(plate.Name, {})
     previous = None
     for stage in STAGES[:STAGES.index(upto) + 1]:
@@ -42,20 +90,33 @@ def run(plate, upto, settings):
     return previous
 
 
-def next_stage(plate, settings):
-    """Compute the first stage not cached yet (the last one if all are) and return its name."""
+def last_done(plate, upto):
+    """Latest cached stage up to upto (None if none), e.g. what the sliced view can show in manual mode."""
     done = results.get(plate.Name, {})
-    stage = next((s for s in STAGES if s not in done), STAGES[-1])
+    return next((s for s in reversed(STAGES[:STAGES.index(upto) + 1]) if s in done), None)
+
+
+def next_stage(plate, settings, ends=STAGES):
+    """Compute up to the first stage of ends not cached yet (the last one if all are) and return its name.
+    ends=VIEW_ENDS steps a whole view at a time, the default one fine stage."""
+    done = results.get(plate.Name, {})
+    stage = next((s for s in ends if s not in done), ends[-1])
     run(plate, stage, settings)
     return stage
 
 
-def invalidate(plate=None):
-    """Forget the results of plate, or of all plates."""
+def invalidate(plate=None, from_stage=None):
+    """Forget the results of plate (all plates if None) from stage from_stage on (all stages if None)."""
     if plate is None:
         results.clear()
-    else:
+        _used.clear()
+    elif from_stage is None:
         results.pop(plate.Name, None)
+        _used.pop(plate.Name, None)
+    else:
+        done = results.get(plate.Name, {})
+        for stage in STAGES[STAGES.index(from_stage):]:
+            done.pop(stage, None)
 
 
 NO_EFFECT = {"Visibility", "Label", "Label2"}  # properties that do not change the print; views toggle Visibility
