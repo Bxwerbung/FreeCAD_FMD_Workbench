@@ -175,3 +175,70 @@ finally:
     FreeCAD.closeDocument(doc.Name)
 
 print("test_slicer infill: ok")
+
+# --- stage 5: overhangs and bridges (octree) ---
+import FDMOctree
+
+# quadtree of a 10 mm square with a 4 mm hole: point states and covered area
+layer = FDMSlicer.Layer(0.2, 0.2, [square(5), square(2)])
+tree = FDMOctree.layer_trees([layer], 0.25)[0]
+assert FDMOctree.material_in(tree, -4, -4, -3.9, -3.9)  # in the ring
+assert not FDMOctree.material_in(tree, -1, -1, 1, 1)  # in the hole
+assert not FDMOctree.material_in(tree, 6, 6, 7, 7)  # outside
+full = sum(c.size ** 2 for c in FDMOctree.leaves(tree) if c.state == FDMOctree.FULL)
+mixed = sum(c.size ** 2 for c in FDMOctree.leaves(tree) if c.state == FDMOctree.MIXED)
+assert full < 84 < full + mixed, (full, mixed)  # true area 100 - 16 lies between
+assert sum(1 for c in FDMOctree.leaves(tree)) < 1000  # coarse inside, fine only at the contours
+
+
+def shapes_plate(name, *shapes):
+    doc = FreeCAD.newDocument(name)
+    job = FDMJob.get_or_create_job(doc)
+    obj = doc.addObject("Part::Feature", "Model")
+    shape = shapes[0]
+    for s in shapes[1:]:
+        shape = shape.fuse(s)
+    obj.Shape = shape.removeSplitter()
+    doc.recompute()
+    FDMJob.add_model(FDMJob.plates(job)[0], obj)
+    return doc, FDMJob.plates(job)[0]
+
+
+process = Process()
+process.support.support_threshold_angle = 30
+
+# cube: nothing overhangs, no bridges
+doc, plate = shapes_plate("FDMCube", Part.makeBox(10, 10, 4))
+try:
+    layers = FDMSlicer.slice_process(plate, process)
+    assert all(l.overhang is None and not l.bridges for l in layers)
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
+# two pillars with a slab on top: the slab's first layer bridges the gap along X
+doc, plate = shapes_plate("FDMBridge", Part.makeBox(5, 10, 4), Part.makeBox(5, 10, 4, V(15, 0, 0)),
+                          Part.makeBox(20, 10, 2, V(0, 0, 4)))
+try:
+    layers = FDMSlicer.slice_process(plate, process)
+    first_slab = layers[20]
+    assert len(first_slab.bridges) == 1, first_slab.bridges
+    face, angle = first_slab.bridges[0]
+    assert angle == 0.0 and face.BoundBox.XLength > 9, (angle, face.BoundBox)
+    assert first_slab.overhang is None  # the bridge carries itself
+    assert any(kind == "bridge" for _, kind in first_slab.paths)
+    assert not layers[21].bridges  # the next layer rests on the bridge
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
+# mushroom: thin stem, wide cap; the cap's first layer overhangs all around, no bridge
+doc, plate = shapes_plate("FDMMushroom", Part.makeCylinder(3, 4), Part.makeCylinder(10, 2, V(0, 0, 4)))
+try:
+    layers = FDMSlicer.slice_process(plate, process)
+    cap = layers[20]
+    assert cap.overhang is not None and not cap.bridges, cap.bridges
+    assert 250 < cap.overhang.Area < 330, cap.overhang.Area  # ring 314 - 28 = 286, cells add a little
+    assert layers[21].overhang is None
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
+print("test_slicer overhangs: ok")

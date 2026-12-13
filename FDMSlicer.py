@@ -25,6 +25,8 @@ class Layer:
     solid: object = None   # part of inner printed solid (top and bottom skins)
     sparse: object = None  # part of inner printed with the sparse infill pattern
     paths: list = field(default_factory=list)  # (wire, kind) printed after the walls; kind names the speed
+    overhang: object = None  # region that needs support below it (stage 5, used by stage 6)
+    bridges: list = field(default_factory=list)  # (region, print angle) spanning a gap (stage 5)
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -115,6 +117,7 @@ def slice_process(plate, process):
     for layer, width in zip(layers, widths):
         make_walls(layer, process.strength.wall_loops, width)
     split_infill(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers)
+    find_overhangs(layers, process.support.support_threshold_angle, process.quality.line_width)
     for i, (layer, width) in enumerate(zip(layers, widths)):
         make_infill(layer, i, process.strength, width)
     return layers
@@ -187,12 +190,33 @@ def fill(face, mode, density, width, angle):
     return list(lines.Wires)
 
 
+def find_overhangs(layers, threshold_angle, line_width):
+    """Stage 5: fill layer.overhang and layer.bridges from the octree analysis (FDMOctree)."""
+    import FDMOctree
+    # cells of half a line width: finer than anything the nozzle can print separately
+    analysis = FDMOctree.analyse(layers, threshold_angle, line_width / 2)
+    for layer, (overhang, bridges) in zip(layers, analysis):
+        z = layer.z - layer.height / 2
+        layer.overhang = FDMOctree.cells_to_region(overhang, z)
+        layer.bridges = []
+        for cells, angle in bridges:
+            face = boolean(layer.inner, FDMOctree.cells_to_region(cells, z), AREA_INTERSECTION)
+            if face is not None:
+                layer.bridges.append((face, angle))
+    return layers
+
+
 def make_infill(layer, index, strength, width):
     """layer.paths for solid skins (100 %) and sparse infill, angles turning by 90° per layer."""
     turn = 90 if index % 2 else 0
     mode, alternate = PATTERNS.get(strength.sparse_infill_pattern, (POCKET_ZIGZAG, True))
     sparse_angle = 45 + (turn if alternate else 0)
-    layer.paths = [(w, "solid_infill") for w in fill(getattr(layer, "solid", None), POCKET_ZIGZAG, 1.0, width, 45 + turn)]
+    layer.paths = []
+    for face, angle in layer.bridges:  # bridges first, straight across the gap, cut out of the other fills
+        layer.paths += [(w, "bridge") for w in fill(face, POCKET_ZIGZAG, 1.0, width, angle)]
+        layer.solid = boolean(layer.solid, face, AREA_DIFFERENCE)
+        layer.sparse = boolean(layer.sparse, face, AREA_DIFFERENCE)
+    layer.paths += [(w, "solid_infill") for w in fill(getattr(layer, "solid", None), POCKET_ZIGZAG, 1.0, width, 45 + turn)]
     layer.paths += [(w, "sparse_infill") for w in fill(getattr(layer, "sparse", None), mode,
                                                          strength.sparse_infill_density / 100, width, sparse_angle)]
     return layer
