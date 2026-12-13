@@ -128,7 +128,11 @@ in `freecadcmd`, speed on a 3DBenchy (about 240 layers).
 - `Path.Area` booleans are done one pair at a time; chains of several operations in one Area gave wrong results.
 - Infill density is calibrated per pattern (line length x stepover / area, measured once), because the
   pocket modes interpret the stepover differently.
-- The octree analysis splits coarse full cells where support starts, else partly supported cells hide overhangs.
+- The analysis uses a uniform layer-aligned voxel raster (numpy, cells of half a line width) instead of an
+  adaptive octree: only two layers are in memory at a time, and numpy/scipy (dilation, labelling) made it
+  about 12x faster than the pure-Python quadtree.
+- Faces come straight from `Path.Area` (Fill=Auto) instead of `Part.makeFace`; unions of the voxel
+  rectangles use the even-odd fill rule (the default non-zero rule gave too much area).
 
 ### Open questions
 
