@@ -72,4 +72,19 @@ finally:
     FDMPipeline.invalidate()
     FreeCAD.closeDocument(doc.Name)
 
+# cut view: models see-through and not selectable (clicks go to the regions); the model view restores them
+from types import SimpleNamespace
+vo = SimpleNamespace(Visibility=True, Transparency=0, Selectable=True)
+links = FDMPlate._links
+FDMPlate._links = lambda: [SimpleNamespace(Name="Link", ViewObject=vo)]
+try:
+    FDMPlate._set_models("cut")
+    assert vo.Visibility and vo.Transparency == FDMPlate.MODEL_TRANSPARENCY and not vo.Selectable
+    FDMPlate._set_models("gcode")
+    assert not vo.Visibility and vo.Selectable
+    FDMPlate._set_models("model")
+    assert (vo.Visibility, vo.Transparency, vo.Selectable) == (True, 0, True)
+finally:
+    FDMPlate._links = links
+
 print("test_preview: ok")

@@ -160,7 +160,7 @@ _view_layers = None  # (name, result, width) of the shown view, for the path scr
 _scrub = None        # SoSeparator for the partly printed top layer and the nozzle
 _moves = {}          # layer index -> print_moves of the sliced view; slider steps must not re-order paths
 _built = {}          # view name -> (result, width, offset, layer nodes, layer_z): switching back reuses the nodes
-_model_state = {}    # link name -> (Visibility, Transparency) before the models were hidden
+_model_state = {}    # link name -> (Visibility, Transparency, Selectable) before the models were changed
 
 
 def _lines_node(polylines, color):
@@ -282,14 +282,17 @@ def _links():
 
 
 def _set_models(name):
-    """Models visible in the model view, see-through in the cut view, hidden otherwise; the old state comes back."""
+    """Models visible in the model view, see-through and not selectable in the cut view (clicks go to the
+    regions), hidden otherwise; the old state comes back."""
     for link in _links():
         vo = link.ViewObject
         if link.Name not in _model_state:
-            _model_state[link.Name] = (vo.Visibility, vo.Transparency)
-        visibility, transparency = _model_state[link.Name]
+            _model_state[link.Name] = (vo.Visibility, vo.Transparency, getattr(vo, "Selectable", True))
+        visibility, transparency, selectable = _model_state[link.Name]
         vo.Visibility = visibility and name in ("model", "cut")
         vo.Transparency = max(transparency, MODEL_TRANSPARENCY) if name == "cut" else transparency
+        if hasattr(vo, "Selectable"):
+            vo.Selectable = selectable and name != "cut"
     if name == "model":
         _model_state.clear()
 
