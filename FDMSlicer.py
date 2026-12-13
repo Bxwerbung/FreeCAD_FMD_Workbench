@@ -67,9 +67,19 @@ def contours(mesh, z):
 def region(wires):
     """Face(s) enclosed by the contours; nesting decides what is a hole (and an island inside a hole)."""
     import Part
+    import Path
     if not wires:
         return None
-    return Part.makeFace(wires, "Part::FaceMakerBullseye")
+    # Path.Area nests the wires into faces with holes (Reorient) much faster than Part.makeFace
+    area = Path.Area(Fill=1)
+    area.add(Part.Compound(wires))
+    return _faces(area.getShape())
+
+
+def _faces(shape):
+    """Area result as region: Area already returns faces for face input (Fill=Auto); rebuilding them with
+    makeFace cost most of the slicing time. None when empty."""
+    return shape if not shape.isNull() and shape.Faces else None
 
 
 def _area(shape):
@@ -91,7 +101,7 @@ def make_walls(layer, wall_loops, line_width):
     layer.walls = [list(area.makeOffset(offset=-line_width * (k + 0.5)).Wires) for k in range(wall_loops)]
     layer.walls = [loop for loop in layer.walls if loop]  # thin parts: inner loops may vanish
     rest = area.makeOffset(offset=-line_width * wall_loops)  # boundary of what the walls leave free
-    layer.inner = region(list(rest.Wires))
+    layer.inner = _faces(rest)
     return layer
 
 
@@ -151,8 +161,7 @@ def boolean(a, b, op):
         return None if op == AREA_INTERSECTION else a
     area = _area(a)
     area.add(b, op=op)
-    shape = area.getShape()
-    return None if shape.isNull() or not shape.Wires else region(list(shape.Wires))
+    return _faces(area.getShape())
 
 
 def split_infill(layers, top_layers, bottom_layers):
@@ -200,16 +209,15 @@ def fill(face, mode, density, width, angle):
 
 
 def find_overhangs(layers, threshold_angle, line_width):
-    """Stage 5: fill layer.overhang and layer.bridges from the octree analysis (FDMOctree)."""
+    """Stage 5: fill layer.overhang and layer.bridges from the voxel analysis (FDMOctree)."""
     import FDMOctree
     # cells of half a line width: finer than anything the nozzle can print separately
     analysis = FDMOctree.analyse(layers, threshold_angle, line_width / 2)
     for layer, (overhang, bridges) in zip(layers, analysis):
-        z = layer.z - layer.height / 2
-        layer.overhang = FDMOctree.cells_to_region(overhang, z)
+        layer.overhang = overhang
         layer.bridges = []
-        for cells, angle in bridges:
-            face = boolean(layer.inner, FDMOctree.cells_to_region(cells, z), AREA_INTERSECTION)
+        for region_, angle in bridges:
+            face = boolean(layer.inner, region_, AREA_INTERSECTION)
             if face is not None:
                 layer.bridges.append((face, angle))
     return layers
@@ -249,7 +257,7 @@ def _grown(face, distance):
     if face is None:
         return None
     shape = _area(face).makeOffset(offset=distance)
-    return region(list(shape.Wires)) if shape.Wires else None
+    return _faces(shape)
 
 
 def make_support(layers, line_width):

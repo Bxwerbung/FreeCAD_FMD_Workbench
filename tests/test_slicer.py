@@ -179,16 +179,21 @@ print("test_slicer infill: ok")
 # --- stage 5: overhangs and bridges (octree) ---
 import FDMOctree
 
-# quadtree of a 10 mm square with a 4 mm hole: point states and covered area
+# voxel raster of a 10 mm square with a 4 mm hole: cell states and covered area
 layer = FDMSlicer.Layer(0.2, 0.2, [square(5), square(2)])
-tree = FDMOctree.layer_trees([layer], 0.25)[0]
-assert FDMOctree.material_in(tree, -4, -4, -3.9, -3.9)  # in the ring
-assert not FDMOctree.material_in(tree, -1, -1, 1, 1)  # in the hole
-assert not FDMOctree.material_in(tree, 6, 6, 7, 7)  # outside
-full = sum(c.size ** 2 for c in FDMOctree.leaves(tree) if c.state == FDMOctree.FULL)
-mixed = sum(c.size ** 2 for c in FDMOctree.leaves(tree) if c.state == FDMOctree.MIXED)
-assert full < 84 < full + mixed, (full, mixed)  # true area 100 - 16 lies between
-assert sum(1 for c in FDMOctree.leaves(tree)) < 1000  # coarse inside, fine only at the contours
+grid = FDMOctree.make_grid([layer], 0.25)
+mask = FDMOctree.rasterize(layer.wires, grid)
+
+
+def cell_at(x, y):
+    return mask[int((y - grid.y0) / grid.cell), int((x - grid.x0) / grid.cell)]
+
+
+assert cell_at(-4, -4) and not cell_at(0, 0) and not cell_at(-5.6, 0)  # ring, hole, outside
+covered = mask.sum() * grid.cell ** 2
+assert 84 <= covered < 84 + 2 * (40 + 16) * grid.cell, covered  # conservative: at most a cell more along the contours
+thin = FDMSlicer.Layer(0.2, 0.2, [Part.makePolygon([V(0, 0, 0.1), V(10, 0, 0.1), V(10, 0.05, 0.1), V(0, 0.05, 0.1), V(0, 0, 0.1)])])
+assert FDMOctree.rasterize(thin.wires, FDMOctree.make_grid([thin], 0.25)).sum() >= 40  # 0.05 mm wall not lost
 
 
 def shapes_plate(name, *shapes):
