@@ -3,6 +3,8 @@
 The models stay where they are; the job only holds an App::Link. Changes to the
 original show up through the link right away (like a PartDesign Body's BaseFeature).
 """
+import os
+
 import FreeCAD
 
 JOB_NAME = "FDM_Job"
@@ -93,8 +95,36 @@ def target_plate(job, selection=(), active=None):
 
 
 def can_be_model(obj, job):
-    """Only objects with a shape that are not themselves inside the job."""
-    return hasattr(obj, "Shape") and job not in _parents(obj)
+    """Only objects with a shape or a mesh (STL, 3MF, ...) that are not themselves inside the job."""
+    return (hasattr(obj, "Shape") or hasattr(obj, "Mesh")) and job not in _parents(obj)
+
+
+def _bound_box(link):
+    """Bounding box of the model as placed by the link, for shapes and meshes."""
+    source = link.LinkedObject
+    if hasattr(source, "Mesh"):
+        mesh = source.Mesh.copy()
+        mesh.Placement = link.Placement  # the link's placement replaces the original's
+        return mesh.BoundBox
+    import Part
+    return Part.getShape(link).BoundBox
+
+
+# file endings -> FreeCAD module whose insert() loads them without a Body or BaseFeature
+IMPORTERS = {ext: "Mesh" for ext in (".stl", ".ast", ".3mf", ".obj", ".ply", ".off", ".smf", ".bms")}
+IMPORTERS.update({ext: "Part" for ext in (".step", ".stp", ".iges", ".igs", ".brep", ".brp")})
+
+
+def import_file(doc, path):
+    """Load a model file into doc as plain objects (meshes or shapes); returns the new top-level objects."""
+    import importlib
+    module = IMPORTERS.get(os.path.splitext(path)[1].lower())
+    if module is None:
+        raise ValueError("unsupported file type: " + path)
+    before = set(o.Name for o in doc.Objects)
+    importlib.import_module(module).insert(path, doc.Name)
+    new = [o for o in doc.Objects if o.Name not in before]
+    return [o for o in new if not any(p in new for p in o.InList)]  # only the outermost ones
 
 
 def add_model(plate, source):
@@ -110,9 +140,8 @@ def add_model(plate, source):
 def center_on_plate(link):
     """Move the link so its bounding box is centred in XY on the plate origin and rests on Z = 0.
     The plate is drawn centred on the origin (FDMPlate), so the origin is the plate centre."""
-    import Part
     link.Placement = FreeCAD.Placement()  # start from the original's own geometry
-    box = Part.getShape(link).BoundBox
+    box = _bound_box(link)
     if not box.isValid():
         return  # empty shape, nothing to centre
     link.Placement = FreeCAD.Placement(FreeCAD.Vector(-box.Center.x, -box.Center.y, -box.ZMin),
@@ -121,8 +150,7 @@ def center_on_plate(link):
 
 def drop_to_plate(link):
     """Move link up or down so its lowest point lies on the plate (Z = 0); X, Y and rotation stay."""
-    import Part
-    box = Part.getShape(link).BoundBox
+    box = _bound_box(link)
     if box.isValid() and abs(box.ZMin) > 1e-6:  # tolerance also stops the observer from re-triggering itself
         placement = link.Placement
         placement.Base.z -= box.ZMin

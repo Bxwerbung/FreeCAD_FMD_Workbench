@@ -31,5 +31,8 @@
   "msg.autodrop_on": "Auto-drop on",
   "msg.autodrop_off": "Auto-drop off",
   "cmd.move.menu": "Move",
-  "cmd.move.tooltip": "Moves and rotates the selected model with the dragger; auto-drop applies afterwards"
+  "cmd.move.tooltip": "Moves and rotates the selected model with the dragger; auto-drop applies afterwards",
+  "cmd.importmodel.menu": "File to Build Plate",
+  "cmd.importmodel.tooltip": "Loads STL, 3MF, OBJ, STEP and similar files without a Body and places them on the build plate",
+  "cmd.importmodel.filter": "Model files"
 }

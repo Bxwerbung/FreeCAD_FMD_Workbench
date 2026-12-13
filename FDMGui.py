@@ -149,6 +149,38 @@ class FDMAddModelCommand:
         doc.recompute()
 
 
+class FDMImportModelCommand:
+    """Load STL, 3MF, STEP, ... files and put them on a build plate; target plate as for FDM_AddModel."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.importmodel.menu"), "ToolTip": tr("cmd.importmodel.tooltip")}
+
+    def IsActive(self):
+        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None
+
+    def Activated(self):
+        from PySide import QtGui
+        patterns = " ".join("*" + ext for ext in FDMJob.IMPORTERS)
+        paths, _ = QtGui.QFileDialog.getOpenFileNames(Gui.getMainWindow(), tr("cmd.importmodel.menu"),
+                                                      "", f"{tr('cmd.importmodel.filter')} ({patterns})")
+        if not paths:
+            return
+        doc = FreeCAD.ActiveDocument
+        job = FDMJob.get_job(doc)
+        plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+        for path in paths:
+            try:
+                sources = FDMJob.import_file(doc, path)
+            except Exception as e:  # a broken file must not stop the others
+                FreeCAD.Console.PrintError(f"FDM: {path}: {e}\n")
+                continue
+            for source in sources:
+                FDMJob.add_model(plate, source)
+        if Gui.activeWorkbench().name() == "FDM":
+            FDMJob.hide_sources()
+        doc.recompute()
+
+
 def selected_models():
     """Selected model links on build plates (whole objects, see FDMSelection)."""
     import FDMSelection
@@ -242,6 +274,7 @@ Gui.addCommand("FDM_NewJob", FDMNewJobCommand())
 Gui.addCommand("FDM_AddPlate", FDMAddPlateCommand())
 Gui.addCommand("FDM_AddModel", FDMAddModelCommand())
 Gui.addCommand("FDM_AutoDrop", FDMAutoDropCommand())
+Gui.addCommand("FDM_ImportModel", FDMImportModelCommand())
 Gui.addCommand("FDM_Move", FDMMoveCommand())
 Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_printer"))
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
@@ -253,6 +286,7 @@ COMMAND_KEYS = {
     "FDM_AddPlate": "cmd.addplate",
     "FDM_AddModel": "cmd.addmodel",
     "FDM_AutoDrop": "cmd.autodrop",
+    "FDM_ImportModel": "cmd.importmodel",
     "FDM_Move": "cmd.move",
     "FDM_ShowPrinterPresets": "cmd.show_printer",
     "FDM_ShowProcess": "cmd.show_process",

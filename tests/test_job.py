@@ -100,6 +100,33 @@ try:
         assert abs(zmin(drop) - 30) < 1e-6  # switched off: stays where it was put
     finally:
         FDMJob.uninstall_auto_drop()
+
+    # STL file straight onto the plate: a mesh without Body, centred and resting on Z = 0
+    import tempfile
+    import Mesh
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "cube.stl")
+        cube = Mesh.createBox(10, 20, 30)
+        cube.translate(100, 100, 50)
+        cube.write(path)
+        sources = FDMJob.import_file(doc, path)
+    assert len(sources) == 1 and sources[0].TypeId == "Mesh::Feature", sources
+    assert FDMJob.can_be_model(sources[0], job)
+    mesh_link = FDMJob.add_model(plate1, sources[0])
+    box_m = FDMJob._bound_box(mesh_link)
+    assert abs(box_m.Center.x) < 1e-6 and abs(box_m.Center.y) < 1e-6 and abs(box_m.ZMin) < 1e-6, box_m
+    mesh_link.AutoDrop = True
+    FDMJob.install_auto_drop()
+    try:
+        mesh_link.Placement = FreeCAD.Placement(FreeCAD.Vector(0, 0, 40), FreeCAD.Rotation())
+        assert abs(FDMJob._bound_box(mesh_link).ZMin) < 1e-6
+    finally:
+        FDMJob.uninstall_auto_drop()
+    try:
+        FDMJob.import_file(doc, "model.xyz")
+        assert False, "unknown ending must fail"
+    except ValueError:
+        pass
 finally:
     FreeCAD.closeDocument(doc.Name)
 
