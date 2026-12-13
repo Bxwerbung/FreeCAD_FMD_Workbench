@@ -238,7 +238,7 @@ class FDMSliceCommand:
         _, process, _ = _slice_settings()
         start = time.time()
         layers = FDMSlicer.slice_process(plate, process)
-        FDMPlate.show_layers(layers)
+        FDMPlate.show_view("sliced", layers, process.quality.line_width)
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.sliced", plate=plate.Label, layers=len(layers),
                                                   seconds=f"{time.time() - start:.1f}") + "\n")
 
@@ -278,7 +278,7 @@ class FDMExportGcodeCommand:
             return
         printer, process, filament = _slice_settings()
         layers = FDMSlicer.slice_process(plate, process)
-        FDMPlate.show_layers(layers)
+        FDMPlate.show_view("sliced", layers, process.quality.line_width)
         with open(path, "w", encoding="ascii") as f:
             f.write(FDMGcode.make_gcode(layers, process, printer, filament))
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.gcode_saved", path=path, layers=len(layers)) + "\n")

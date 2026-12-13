@@ -17,4 +17,38 @@ assert abs(coords[:, 0].max() - 10) < 1e-9  # no width along the line
 node = FDMPlate._mesh_node([(coords, quads), (coords, quads)], FDMPlate.KIND_COLORS["outer_wall"])
 assert node.getNumChildren() == 3
 
+# a sliced layer grouped by kind: outer wall = first loop, the others inner walls, then pre and paths
+import FreeCAD
+import Part
+import FDMSlicer
+V = FreeCAD.Vector
+square = Part.makePolygon([V(-5, -5, 0.1), V(5, -5, 0.1), V(5, 5, 0.1), V(-5, 5, 0.1), V(-5, -5, 0.1)])
+layer = FDMSlicer.make_walls(FDMSlicer.Layer(0.2, 0.2, [square]), 3, 0.4)
+layer.pre = [(square, "skirt")]
+layer.paths = [(square, "sparse_infill"), (square, "sparse_infill")]
+kinds = FDMPlate.layer_kinds(layer)
+assert {k: len(v) for k, v in kinds.items()} == {"skirt": 1, "sparse_infill": 2, "outer_wall": 1, "inner_wall": 2}, kinds
+assert set(kinds) <= set(FDMPlate.KIND_COLORS)
+
+# every view builds one node per layer from the pipeline results of a 10 mm cube
+import FDMJob
+import FDMPipeline
+from fdm_models.filament import Filament
+from fdm_models.printer import Printer
+from fdm_models.process import Process
+doc = FreeCAD.newDocument("FDMPreviewTest")
+try:
+    plate = FDMJob.plates(FDMJob.get_or_create_job(doc))[0]
+    box = doc.addObject("Part::Box", "Box")
+    doc.recompute()
+    FDMJob.add_model(plate, box)
+    doc.recompute()
+    settings = (Printer(), Process(), Filament())
+    for view, stage in (("cut", "cut"), ("sliced", "paths"), ("gcode", "gcode")):
+        nodes = FDMPlate._layer_nodes(view, FDMPipeline.run(plate, stage, settings), 0.42, (0, 0))
+        assert len(nodes) == 50 and all(n.getNumChildren() > 0 for n in nodes), (view, len(nodes))
+finally:
+    FDMPipeline.invalidate()
+    FreeCAD.closeDocument(doc.Name)
+
 print("test_preview: ok")

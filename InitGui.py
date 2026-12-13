@@ -35,7 +35,7 @@ class FDM(Workbench):
         import FDMPanel
         import FDMJob
         FDMPlate.hide_plate()
-        FDMPlate.hide_layers()
+        FDMPlate.show_view("model")  # removes the stage view, models as before
         FDMPanel.hide_panel()
         FDMJob.show_sources()
         import FDMSelection

@@ -88,49 +88,6 @@ def set_label(text):
         show_plate()
 
 
-# --- slice preview: contours of all layers as lines, also pure graphics ---
-_layers_node = None
-_layers_view = None
-
-
-def show_layers(layers):
-    """Draw the toolpaths of the given FDMSlicer layers (walls, else contours); replaces an earlier preview."""
-    global _layers_node, _layers_view
-    hide_layers()
-    if Gui.ActiveDocument is None:
-        return
-    points, counts = [], []
-    for layer in layers:
-        walls = [w for loop in layer.walls for w in loop]
-        for wire in [w for w, _ in layer.pre] + walls + [w for w, _ in layer.paths] or layer.wires:
-            ring = wire.discretize(Deflection=0.01)  # Area offsets contain arcs, vertices alone would cut corners
-            points += [(p.x, p.y, p.z) for p in ring]
-            counts.append(len(ring))
-    color = coin.SoBaseColor()
-    color.rgb.setValue(1.0, 0.55, 0.0)
-    coords = coin.SoCoordinate3()
-    coords.point.setValues(0, len(points), points)
-    lines = coin.SoLineSet()
-    lines.numVertices.setValues(0, len(counts), counts)
-    _layers_node = coin.SoSeparator()
-    for child in (color, coords, lines):
-        _layers_node.addChild(child)
-    _layers_view = Gui.ActiveDocument.ActiveView
-    _layers_view.getSceneGraph().addChild(_layers_node)
-
-
-def hide_layers():
-    global _layers_node, _layers_view
-    if _layers_node is None:
-        return
-    try:
-        _layers_view.getSceneGraph().removeChild(_layers_node)
-    except Exception:
-        pass  # view was closed in the meantime
-    _layers_node = None
-    _layers_view = None
-
-
 # --- 3D toolpath preview: lines as flat tubes, coloured by kind (like a slicer preview) ---
 
 # path kind (FDMSlicer / ;TYPE in the G-code) -> RGB
@@ -186,3 +143,171 @@ def _mesh_node(meshes, color):
     for child in (material, points, faceset):
         sep.addChild(child)
     return sep
+
+
+# --- views of the pipeline stages (FDMPipeline): model, cut, sliced, gcode ---
+VIEWS = ["model", "cut", "sliced", "gcode"]
+CUT_COLORS = {"contour": (0.1, 0.1, 0.1), "sparse": (0.85, 0.85, 0.6), "solid": (0.6, 0.3, 0.8),
+              "overhang": (1.0, 0.1, 0.1), "bridge": (0.2, 0.4, 1.0)}
+MODEL_TRANSPARENCY = 70  # models in the cut view: see the layers through them
+
+_switch = None       # SoSwitch in the scene graph; its one child holds the per-layer nodes
+_switch_view = None
+layer_nodes = []     # one SoSeparator per layer of the shown view, bottom first (for a layer slider, picking)
+_model_state = {}    # link name -> (Visibility, Transparency) before the models were hidden
+
+
+def _lines_node(polylines, color):
+    points = [p for line in polylines for p in line]
+    sep = coin.SoSeparator()
+    base = coin.SoBaseColor()
+    base.rgb.setValue(*color)
+    coords = coin.SoCoordinate3()
+    coords.point.setValues(0, len(points), points)
+    lines = coin.SoLineSet()
+    lines.numVertices.setValues(0, len(polylines), [len(line) for line in polylines])
+    for child in (base, coords, lines):
+        sep.addChild(child)
+    return sep
+
+
+def _faces_node(faces, color):
+    """Filled regions (Part faces or shapes) as triangles in one colour."""
+    points, index = [], []
+    for face in faces:
+        verts, tris = face.tessellate(0.05)
+        for t in tris:
+            index += [len(points) + t[0], len(points) + t[1], len(points) + t[2], -1]
+        points += [(v.x, v.y, v.z) for v in verts]
+    sep = coin.SoSeparator()
+    material = coin.SoMaterial()
+    material.diffuseColor.setValue(*color)
+    coords = coin.SoCoordinate3()
+    coords.point.setValues(0, len(points), points)
+    faceset = coin.SoIndexedFaceSet()
+    faceset.coordIndex.setValues(0, len(index), index)
+    for child in (material, coords, faceset):
+        sep.addChild(child)
+    return sep
+
+
+def layer_kinds(layer):
+    """Paths of a sliced layer (FDMSlicer.Layer) grouped by kind: {kind: [wire, ...]}."""
+    kinds = {}
+    for wire, kind in layer.pre + layer.paths:
+        kinds.setdefault(kind, []).append(wire)
+    for k, loop in enumerate(layer.walls):
+        kinds.setdefault("outer_wall" if k == 0 else "inner_wall", []).extend(loop)
+    return kinds
+
+
+def _cut_layer(layer):
+    import FDMGcode
+    sep = coin.SoSeparator()
+    sep.addChild(_lines_node([[tuple(p) for p in FDMGcode.wire_points(w)] for w in layer.wires],
+                             CUT_COLORS["contour"]))
+    regions = {"sparse": [layer.sparse], "solid": [layer.solid], "overhang": [layer.overhang],
+               "bridge": [face for face, _ in layer.bridges]}
+    for name, faces in regions.items():
+        faces = [f for f in faces if f is not None]
+        if faces:
+            sep.addChild(_faces_node(faces, CUT_COLORS[name]))
+    return sep
+
+
+def _sliced_layer(layer, width):
+    import FDMGcode
+    sep = coin.SoSeparator()
+    for kind, wires in layer_kinds(layer).items():
+        tubes = [tube_mesh([tuple(p) for p in FDMGcode.wire_points(w)], width, layer.height) for w in wires]
+        sep.addChild(_mesh_node(tubes, KIND_COLORS.get(kind, KIND_COLORS["travel"])))
+    return sep
+
+
+def _gcode_layer(paths, height, offset):
+    dx, dy = offset
+    sep = coin.SoSeparator()
+    by_kind, travels = {}, []
+    for kind, width, z, xy in paths:
+        line = [(x - dx, y - dy, z - height / 2) for x, y in xy]  # G-code z is the top of the layer
+        if kind == "travel":
+            travels.append(line)
+        else:
+            by_kind.setdefault(kind, []).append(tube_mesh(line, width, height))
+    for kind, tubes in by_kind.items():
+        sep.addChild(_mesh_node(tubes, KIND_COLORS.get(kind, KIND_COLORS["travel"])))
+    if travels:
+        sep.addChild(_lines_node(travels, KIND_COLORS["travel"]))
+    return sep
+
+
+def _layer_nodes(name, result, width, offset):
+    if name == "cut":
+        return [_cut_layer(layer) for layer in result]
+    if name == "sliced":
+        return [_sliced_layer(layer, width) for layer in result]
+    import FDMGcode
+    nodes, below = [], 0.0
+    for paths in FDMGcode.read_gcode(result):
+        z = max((p[2] for p in paths), default=below)
+        nodes.append(_gcode_layer(paths, (z - below) or width / 2, offset))
+        below = z
+    return nodes
+
+
+def _links():
+    import FreeCAD
+    import FDMJob
+    job = FDMJob.get_job(FreeCAD.ActiveDocument) if FreeCAD.ActiveDocument else None
+    return [o for p in (FDMJob.plates(job) if job else []) for o in FDMJob.models_folder(p).Group
+            if getattr(o, "ViewObject", None) is not None]
+
+
+def _set_models(name):
+    """Models visible in the model view, see-through in the cut view, hidden otherwise; the old state comes back."""
+    for link in _links():
+        vo = link.ViewObject
+        if link.Name not in _model_state:
+            _model_state[link.Name] = (vo.Visibility, vo.Transparency)
+        visibility, transparency = _model_state[link.Name]
+        vo.Visibility = visibility and name in ("model", "cut")
+        vo.Transparency = max(transparency, MODEL_TRANSPARENCY) if name == "cut" else transparency
+    if name == "model":
+        _model_state.clear()
+
+
+def show_view(name, result=None, width=0.4, offset=(0.0, 0.0)):
+    """Show one stage view: "model" (only the models), "cut" (layers of FDMSlicer.cut_stage),
+    "sliced" (layers of path_stage) or "gcode" (text of make_gcode, offset = FDMGcode.origin_offset).
+    width: line width for the sliced tubes. result None: the view stays empty.
+    shortcut: the whole view is rebuilt on every call; cache the nodes per result if switching gets slow."""
+    global _switch, _switch_view, layer_nodes
+    hide_view()
+    if Gui.ActiveDocument is None:
+        return
+    _set_models(name)
+    if name == "model" or result is None:
+        return
+    root = coin.SoSeparator()
+    layer_nodes = _layer_nodes(name, result, width, offset)
+    for node in layer_nodes:
+        root.addChild(node)
+    _switch = coin.SoSwitch()
+    _switch.addChild(root)
+    _switch.whichChild = 0
+    _switch_view = Gui.ActiveDocument.ActiveView
+    _switch_view.getSceneGraph().addChild(_switch)
+
+
+def hide_view():
+    """Remove the stage view; the models stay as they are (show_view("model") restores them)."""
+    global _switch, _switch_view, layer_nodes
+    layer_nodes = []
+    if _switch is None:
+        return
+    try:
+        _switch_view.getSceneGraph().removeChild(_switch)
+    except Exception:
+        pass  # view was closed in the meantime
+    _switch = None
+    _switch_view = None
