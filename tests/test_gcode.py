@@ -60,6 +60,16 @@ assert "G1 F1800" in first and "G1 F3600" in second and "G1 F5400" in second
 # the outer wall (9.54) comes after the inner wall (8.62) in each layer
 assert second.index("X114.770") > second.index("X114.310"), "inner wall must be printed first"
 
+# every group starts with its kind and width; read_gcode gets the walls back per layer
+assert first.count(";TYPE:inner_wall") == 1 and first.count(";TYPE:outer_wall") == 1, first
+assert ";WIDTH:0.460" in first
+read = FDMGcode.read_gcode(gcode)
+assert len(read) == 2
+walls = [p for p in read[1] if p[0] != "travel"]
+assert [p[0] for p in walls] == ["inner_wall", "outer_wall"], [p[0] for p in walls]
+assert walls[0][1] == 0.46 and abs(walls[0][2] - 0.4) < 1e-9 and len(walls[0][3]) == 5
+assert any(p[0] == "travel" for p in read[1])
+
 print("test_gcode: ok")
 
 # --- stage 7: seam, order, flow ---

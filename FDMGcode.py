@@ -184,7 +184,37 @@ def make_gcode(layers, process, printer, filament):
             w.emit("M106 S255 ; part cooling fan on from the second layer")
         for group in layer_groups(layer, process, i == 0):
             ordered, _ = order_group(group, w.pos, process.quality.seam_position)
+            # preview markers like OrcaSlicer / Cura: kind and line width of the group (see read_gcode)
+            w.emit(f";TYPE:{group[0][1]}")
+            w.emit(f";WIDTH:{group[0][2]:.3f}")
             for points, kind, width, speed in ordered:
                 w.extrude_path(points, width, layer.height, speed, FLOW.get(kind, 1.0))
     w.emit(END_GCODE.rstrip())
     return "\n".join(w.lines) + "\n"
+
+
+def read_gcode(text):
+    """Toolpaths of G-code made by make_gcode, per layer: [(kind, width, z, [(x, y), ...])].
+    kind "travel" for moves without extrusion; coordinates as in the file (printer coordinates)."""
+    layers, kind, width, z, pos = [], "travel", 0.4, 0.0, None
+    for line in text.splitlines():
+        if line.startswith(";LAYER:"):
+            layers.append([])
+        elif line.startswith(";TYPE:"):
+            kind = line[6:]
+        elif line.startswith(";WIDTH:"):
+            width = float(line[7:])
+        elif line.startswith(("G0 ", "G1 ")) and layers:
+            words = {w[0]: float(w[1:]) for w in line.split(";")[0].split()[1:]}
+            z = words.get("Z", z)
+            if "X" not in words:
+                continue
+            new = (words["X"], words["Y"])
+            move = kind if words.get("E", 0) > 0 else "travel"
+            path = layers[-1][-1] if layers[-1] else None
+            if path is None or path[0] != move or path[3][-1] != pos or path[2] != z:
+                path = (move, width, z, [pos or new])
+                layers[-1].append(path)
+            path[3].append(new)
+            pos = new
+    return layers
