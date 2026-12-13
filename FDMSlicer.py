@@ -332,12 +332,12 @@ def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
         if np.array_equal(covered, own):
             layer.sparse = layer.inner
         else:
-            covered_region = FDMOctree.mask_to_region(covered, grid, z)
+            covered_region = FDMOctree.mask_to_region(covered, grid, z, smooth=True)
             layer.sparse = boolean(layer.inner, covered_region, AREA_INTERSECTION)
             layer.solid = boolean(layer.inner, covered_region, AREA_DIFFERENCE)
         uncovered = own & ~rasters.get(i + 1)[1]  # nothing (surely) above: visible top; strict, as above
         if uncovered.any():
-            layer.top = boolean(layer.inner, FDMOctree.mask_to_region(uncovered, grid, z), AREA_INTERSECTION)
+            layer.top = boolean(layer.inner, FDMOctree.mask_to_region(uncovered, grid, z, smooth=True), AREA_INTERSECTION)
     return layers
 
 

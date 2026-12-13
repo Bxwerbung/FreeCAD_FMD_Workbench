@@ -157,19 +157,29 @@ def mask_loops(mask):
     return loops
 
 
-def mask_to_region(mask, grid, z, row0=0, col0=0):
+def mask_to_region(mask, grid, z, row0=0, col0=0, smooth=False):
     """Cells of mask (placed at row0, col0 of the grid) as Part face(s) at height z, or None.
     The boundary is traced directly (mask_loops): Path.Area did not unite many touching cell
-    rectangles reliably (too much area with the non-zero rule, too little with even-odd)."""
+    rectangles reliably (too much area with the non-zero rule, too little with even-odd).
+    smooth: staircases simplified to one cell's deviation; far fewer corners make later Area booleans
+    much faster, but the area is no longer the exact cell count."""
     if not mask.any():
         return None
     import FreeCAD
     import Part
     import Path
+    from FDMSlicer import simplify_ring
     wires = []
     for loop in mask_loops(mask):
+        if smooth:
+            loop = simplify_ring(loop.astype(float), 1.0)  # in cells; 1 collapses 45° stairs to a line
+            x, y = loop.T
+            if abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) < 2:  # under one cell: a flat strip
+                continue
         pts = [FreeCAD.Vector(grid.x0 + (col0 + c) * grid.cell, grid.y0 + (row0 + r) * grid.cell, z) for c, r in loop]
         wires.append(Part.makePolygon(pts + pts[:1]))
+    if not wires:
+        return None
     area = Path.Area(Fill=1)
     area.add(Part.Compound(wires))
     shape = area.getShape()
