@@ -100,5 +100,7 @@
   "kind.support": "Stütze",
   "kind.skirt": "Skirt",
   "kind.brim": "Brim",
-  "kind.ironing": "Ironing"
+  "kind.ironing": "Ironing",
+  "toolbar.voxel": "Voxel Mode",
+  "toolbar.voxel.tooltip": "An: Haut und Überhänge auf dem Voxel-Raster (schnell). Aus: exakt mit Flächen-Booleans (langsamer)."
 }

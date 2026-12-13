@@ -14,6 +14,8 @@ STAGES = ["layers", "walls", "cut", "edit", "infill", "support", "paths", "gcode
 VIEW_ENDS = ["edit", "paths", "gcode"]  # last stage of each stage view; manual Slice runs to the next of them
 results = {}  # plate.Name -> {stage: result}; gcode: text, the others: list of FDMSlicer.Layer
 _used = {}    # plate.Name -> settings the cached results were made with
+voxel = True  # skins and overhangs on the voxel raster (fast) or exact (FDMSlicer.cut_analyse); set by the toolbar
+_used_voxel = {}  # plate.Name -> voxel the cached results were made with
 
 # process field -> first stage it changes; fields not listed use their section's entry in SECTION_STAGE
 FIELD_STAGE = {"wall_loops": "walls", "top_shell_layers": "cut", "bottom_shell_layers": "cut",
@@ -63,7 +65,12 @@ def _edit(plate, settings, before):
     return FDMSlicer.apply_overrides(_copy_layers(before), FDMJob.region_overrides(plate))
 
 
-_RUN = {"layers": _layers, "walls": _slicer("cut_walls"), "cut": _slicer("cut_analyse"), "edit": _edit,
+def _cut(plate, settings, before):
+    import FDMSlicer
+    return FDMSlicer.cut_analyse(_copy_layers(before), settings[1], voxel)
+
+
+_RUN = {"layers": _layers, "walls": _slicer("cut_walls"), "cut": _cut, "edit": _edit,
         "infill": _slicer("path_infill"), "support": _slicer("path_support"), "paths": _slicer("path_extras"),
         "gcode": _gcode}
 
@@ -88,9 +95,12 @@ def first_changed(old, new):
 def run(plate, upto, settings):
     """Result of stage upto; earlier stages are computed only when not cached with the same settings."""
     changed = first_changed(_used.get(plate.Name), settings)
+    if _used_voxel.get(plate.Name, voxel) != voxel:  # the other analysis: contours and walls stay
+        changed = min(changed or "cut", "cut", key=STAGES.index)
     if changed is not None:
         invalidate(plate, changed)
     _used[plate.Name] = copy.deepcopy(settings)
+    _used_voxel[plate.Name] = voxel
     done = results.setdefault(plate.Name, {})
     previous = None
     for stage in STAGES[:STAGES.index(upto) + 1]:

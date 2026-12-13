@@ -201,9 +201,10 @@ def slice_plate(plate, quality, tick=_none):
     return layers
 
 
-def slice_process(plate, process):
-    """Full pipeline for plate with a process profile; each stage adds to the layers."""
-    return path_stage(cut_stage(plate, process), process)
+def slice_process(plate, process, voxel=True):
+    """Full pipeline for plate with a process profile; each stage adds to the layers.
+    voxel: skins and overhangs on the voxel raster (fast) or exact with Area booleans (see cut_analyse)."""
+    return path_stage(cut_stage(plate, process, voxel), process)
 
 
 def _widths(layers, process):
@@ -227,8 +228,16 @@ def cut_walls(layers, process):
     return layers
 
 
-def cut_analyse(layers, process):
-    """Skins and overhangs/bridges from the voxel rasters."""
+def cut_analyse(layers, process, voxel=True):
+    """Skins and overhangs/bridges: from the voxel rasters (voxel, fast) or exact with Area booleans."""
+    if not voxel:
+        with _Progress("progress.skins", len(layers)) as bar:
+            split_infill_exact(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers,
+                               bar.tick)
+        with _Progress("progress.overhangs", len(layers)) as bar:
+            find_overhangs_exact(layers, process.support.support_threshold_angle, process.quality.line_width,
+                                 bar.tick)
+        return layers
     import FDMOctree
     # voxels of half a line width: finer than anything the nozzle can print separately
     rasters = FDMOctree.Rasters(layers, process.quality.line_width / 2,
@@ -240,10 +249,10 @@ def cut_analyse(layers, process):
     return layers
 
 
-def cut_stage(plate, process):
+def cut_stage(plate, process, voxel=True):
     """Contours, walls, skins and overhangs/bridges of all layers ("Boolean pattern" view).
     Walls are made here because split_infill needs layer.inner; the sliced view shows them."""
-    return cut_analyse(cut_walls(cut_layers(plate, process), process), process)
+    return cut_analyse(cut_walls(cut_layers(plate, process), process), process, voxel)
 
 
 def path_infill(layers, process):
@@ -322,6 +331,81 @@ def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
         uncovered = rasters.get(i)[0] & ~rasters.get(i + 1)[1]  # nothing (surely) above: visible top
         if uncovered.any():
             layer.top = boolean(layer.inner, FDMOctree.mask_to_region(uncovered, grid, z), AREA_INTERSECTION)
+    return layers
+
+
+def split_infill_exact(layers, top_layers, bottom_layers, tick=_none):
+    """split_infill without voxels: the neighbour layers' regions intersected with Area booleans.
+    Exact at the contours, but up to top_layers + bottom_layers Area operations per layer (slow)."""
+    regions = [region(layer.wires) for layer in layers]
+    for i, layer in enumerate(layers):
+        tick()
+        layer.sparse = layer.solid = layer.top = None
+        if layer.inner is None:
+            continue
+        z = layer.z - layer.height / 2  # Area only combines coplanar shapes
+        covered = layer.inner
+        for j in [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]:
+            covered = boolean(covered, _at(regions[j], z) if 0 <= j < len(layers) else None, AREA_INTERSECTION)
+            if covered is None:
+                break
+        layer.sparse = covered
+        layer.solid = boolean(layer.inner, covered, AREA_DIFFERENCE)
+        layer.top = boolean(layer.inner, _at(regions[i + 1], z) if i + 1 < len(layers) else None, AREA_DIFFERENCE)
+    return layers
+
+
+BRIDGE_PROBE = 0.5  # mm; strip beside a floating face that is checked for material below (exact bridges)
+
+
+def _rect(x0, y0, x1, y1, z):
+    import Part
+    V = FreeCAD.Vector
+    return Part.Face(Part.makePolygon([V(x0, y0, z), V(x1, y0, z), V(x1, y1, z), V(x0, y1, z), V(x0, y0, z)]))
+
+
+def _bridge_angle_exact(face, below, z):
+    """Print angle across the gap if face rests on below on two opposite sides of its bounding box, else None.
+    Same rule as FDMOctree._bridge_angle (shortcut: bounding box sides only; enough for straight bridges)."""
+    b, d = face.BoundBox, BRIDGE_PROBE
+
+    def rests(x0, y0, x1, y1):
+        return boolean(below, _rect(x0, y0, x1, y1, z), AREA_INTERSECTION) is not None
+
+    left, right = rests(b.XMin - d, b.YMin, b.XMin, b.YMax), rests(b.XMax, b.YMin, b.XMax + d, b.YMax)
+    front, back = rests(b.XMin, b.YMin - d, b.XMax, b.YMin), rests(b.XMin, b.YMax, b.XMax, b.YMax + d)
+    if left and right and (not (front and back) or b.XLength <= b.YLength):
+        return 0.0
+    if front and back:
+        return 90.0
+    return None
+
+
+def find_overhangs_exact(layers, threshold_angle, line_width, tick=_none):
+    """find_overhangs without voxels: overhang = region minus the layer below grown by height / tan(angle);
+    floating faces (nothing right below) resting on two opposite sides are bridges and need no support."""
+    regions = [region(layer.wires) for layer in layers]
+    for i, layer in enumerate(layers):
+        tick()
+        layer.overhang, layer.bridges = None, []
+        if i == 0 or regions[i] is None:
+            continue
+        z = layer.z - layer.height / 2
+        below = _at(regions[i - 1], z)
+        reach = layer.height / math.tan(math.radians(max(threshold_angle, 1)))
+        overhang = boolean(regions[i], _grown(below, reach) if below is not None else None, AREA_DIFFERENCE)
+        floating = boolean(regions[i], below, AREA_DIFFERENCE)
+        for face in floating.Faces if floating is not None else []:
+            if face.Area < line_width ** 2:  # slivers along slanted walls, not a gap to bridge
+                continue
+            angle = _bridge_angle_exact(face, below, z) if below is not None else None
+            if angle is None:
+                continue
+            overhang = boolean(overhang, face, AREA_DIFFERENCE)
+            inside = boolean(layer.inner, face, AREA_INTERSECTION)
+            if inside is not None:
+                layer.bridges.append((inside, angle))
+        layer.overhang = overhang
     return layers
 
 

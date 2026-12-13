@@ -332,6 +332,22 @@ def install_toolbar_boxes():
         box.currentIndexChanged.connect(lambda i, k=key: _chosen(k, i))
         _boxes[key] = box
         _box_actions.append((bar, bar.addWidget(box)))
+    import FDMPipeline
+    FDMPipeline.voxel = FreeCAD.ParamGet(PARAMS).GetBool("Voxel", True)
+    check = QtWidgets.QCheckBox(tr("toolbar.voxel"))
+    check.setToolTip(tr("toolbar.voxel.tooltip"))
+    check.setChecked(FDMPipeline.voxel)
+    check.toggled.connect(_voxel_toggled)
+    _boxes["Voxel"] = check
+    _box_actions.append((bar, bar.addWidget(check)))
+
+
+def _voxel_toggled(on):
+    """Voxel mode on: skins and overhangs on the voxel raster (fast); off: exact with Area booleans (slow)."""
+    import FDMPipeline
+    FreeCAD.ParamGet(PARAMS).SetBool("Voxel", on)
+    FDMPipeline.voxel = on
+    show_stage_view()  # auto mode slices the shown view again, manual mode waits for Slice
 
 
 def uninstall_toolbar_boxes():

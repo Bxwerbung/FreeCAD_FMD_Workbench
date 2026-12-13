@@ -14,7 +14,7 @@
 - `FDMPaths.py`: Sliced-Ansicht: Weg anklicken (Layer über Höhe, nächster Weg, Wegteil Gerade/Bogen aus `FDMGcode.path_parts`), Markierung nur Start/Ende bzw. der Bogen; Panel ändert Typ/Geschwindigkeit/Fluss/Naht oder löscht; gespeichert als `PathEdits` an der Platte, angewendet in `make_gcode`.
 - `FDMRegions.py`: Boolisch-Ansicht: Bereich anklicken, Seitenpanel ändert Typ/Dichte/Muster/Brückenwinkel; gespeichert als `RegionOverrides` an der Platte, angewendet in der Stufe `edit` (`FDMSlicer.apply_overrides`).
 - `FDMSliders.py`: Layer-Doppelschieber rechts an der 3D-Ansicht (Boolisch, Sliced, G-Code) und Weg-Schieber mit Abspielen und Düse (Sliced), Logik in `FDMPlate.set_layer_range` / `set_progress`.
-- `FDMPipeline.py`: Slicer-Stufen layers -> walls -> cut -> infill -> support -> paths -> gcode mit Zwischenspeicher je Druckplatte (`run`, `next_stage`, `invalidate`); geänderte Einstellungen rechnen nur ab der betroffenen Stufe neu.
+- `FDMPipeline.py`: Slicer-Stufen layers -> walls -> cut -> infill -> support -> paths -> gcode mit Zwischenspeicher je Druckplatte (`run`, `next_stage`, `invalidate`); geänderte Einstellungen rechnen nur ab der betroffenen Stufe neu. Checkbox „Voxel Mode“ in der Toolbar: an = Haut/Überhänge auf dem Voxel-Raster, aus = exakt (`FDMPipeline.voxel`).
 - `FDMSlicer.py` / `FDMOctree.py` / `FDMGcode.py`: Slicer (`cut_stage`, `path_stage`), Voxel-Analyse, G-Code (`;TYPE`, `read_gcode`).
 - `FDMPanel.py`: Seitenleiste mit Drucker-, Düsen- und Prozessauswahl.
 - `fdm_models/`: Datenmodelle, je JSON-Datei ein Modul (`printer.py`, `filament.py`, `process.py`), gemeinsame Prüf-Hilfen in `common.py`. Name `fdm_models` statt `models`, weil alle Mod-Ordner im selben Python-Suchpfad liegen.

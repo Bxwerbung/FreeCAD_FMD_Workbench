@@ -100,5 +100,7 @@
   "kind.support": "Support",
   "kind.skirt": "Skirt",
   "kind.brim": "Brim",
-  "kind.ironing": "Ironing"
+  "kind.ironing": "Ironing",
+  "toolbar.voxel": "Voxel mode",
+  "toolbar.voxel.tooltip": "On: skins and overhangs on the voxel raster (fast). Off: exact with area booleans (slower)."
 }

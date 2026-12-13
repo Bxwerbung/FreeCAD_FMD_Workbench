@@ -18,6 +18,9 @@ from-kind, kind, density, pattern, angle); `FDMRegions.py` picks named region no
 Path edits (plan C, done): `plate.PathEdits` (JSON: layer, from-kind, index, point + delete/kind/speed/flow/seam)
 applied by `FDMGcode.layer_groups`/`order_group` in the gcode stage; `FDMPaths.py` picks by geometry
 (no node per path), marks a line by its ends and an arc as a whole. Moving points (SoDragger) is not done.
+Voxel mode (toolbar checkbox, stored in the FDM preferences): on = skins and overhangs on the voxel raster
+(mixed approach); off = exact with Area booleans (`split_infill_exact`, `find_overhangs_exact`, bridges by the
+same two-opposite-sides rule). Switching redoes from stage `cut`.
 Layer slider and nozzle (plan E, done): `FDMSliders.py`, layer range per SoSwitch, path scrubber in print order
 (`FDMPlate.print_moves`); the nozzle follows the arcs through `wire_points` (0.01 mm deflection).
 
