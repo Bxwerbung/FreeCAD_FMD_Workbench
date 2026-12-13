@@ -49,8 +49,12 @@ def _layers(plate, settings, _):
 
 def _gcode(plate, settings, layers):
     import FDMGcode
+    import FDMJob
     printer, process, filament = settings
-    return FDMGcode.make_gcode(layers, process, printer, filament)
+    edits = {}
+    for e in FDMJob.path_edits(plate):
+        edits.setdefault(e["layer"], {})[(e["from"], e["index"])] = e
+    return FDMGcode.make_gcode(layers, process, printer, filament, edits)
 
 
 def _edit(plate, settings, before):
@@ -125,7 +129,7 @@ def invalidate(plate=None, from_stage=None):
             done.pop(stage, None)
 
 
-PROP_STAGE = {"RegionOverrides": "edit"}  # plate property -> first stage its change affects (others: all)
+PROP_STAGE = {"RegionOverrides": "edit", "PathEdits": "gcode"}  # plate property -> first stage its change affects (others: all)
 NO_EFFECT = {"Visibility", "Label", "Label2"}  # properties that do not change the print; views toggle Visibility
 
 

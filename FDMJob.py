@@ -91,6 +91,22 @@ def set_region_overrides(plate, overrides):
     plate.RegionOverrides = json.dumps(overrides)
 
 
+def path_edits(plate):
+    """Path edits of a plate (FDMGcode.layer_groups): list of dicts naming the path by "layer", "from" (its kind)
+    and "index" (in FDMGcode.layer_kinds), "point" [x, y] clicked on it, and the changes: "delete", "kind" (new
+    kind), "speed", "flow", "seam" [x, y]. Stored as JSON in the document."""
+    import json
+    return json.loads(getattr(plate, "PathEdits", "") or "[]")
+
+
+def set_path_edits(plate, edits):
+    import json
+    if not hasattr(plate, "PathEdits"):
+        plate.addProperty("App::PropertyString", "PathEdits", "FDM", "Paths changed by hand (JSON)")
+        plate.setEditorMode("PathEdits", 2)  # hidden: edited in the path panel
+    plate.PathEdits = json.dumps(edits)
+
+
 def plate_of(obj):
     """Build plate obj belongs to (the plate, its models folder or a link inside), else None."""
     return next((o for o in _parents(obj) if kind(o) == "Plate"), None)

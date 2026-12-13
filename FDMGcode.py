@@ -104,6 +104,27 @@ def wire_points(wire):
     return points
 
 
+def path_parts(wire, tolerance=1e-6):
+    """Parts of a path as the user sees them: [("line" | "arc", start, end, [edges])] in wire order.
+    Straight edges (also slanted ones) running on in the same direction are one part; every arc (circle edge
+    from the Area offsets) is its own part."""
+    parts = []
+    for edge in wire.OrderedEdges:
+        start, end = edge.Vertexes[0].Point, edge.Vertexes[-1].Point
+        if edge.Orientation == "Reversed":
+            start, end = end, start
+        if edge.Curve.TypeId in ("Part::GeomLine", "Part::GeomLineSegment"):
+            if parts and parts[-1][0] == "line":
+                a, b = parts[-1][1], parts[-1][2]
+                if (b - a).cross(end - start).Length <= tolerance * max((b - a).Length * (end - start).Length, 1)                         and (b - a).dot(end - start) > 0 and b.distanceToPoint(start) <= 1e-6:
+                    parts[-1] = ("line", a, end, parts[-1][3] + [edge])
+                    continue
+            parts.append(("line", start, end, [edge]))
+        else:
+            parts.append(("arc", start, end, [edge]))
+    return parts
+
+
 # kinds without an own speed in process.json -> speed field used instead
 SPEED_FALLBACK = {"solid_infill": "inner_wall_speed", "bridge": "outer_wall_speed",
                   "support": "sparse_infill_speed", "brim": "initial_layer_speed", "skirt": "initial_layer_speed"}
@@ -119,26 +140,73 @@ def _speed(kind, s, first):
     return getattr(s, kind + "_speed", None) or getattr(s, SPEED_FALLBACK.get(kind, "inner_wall_speed"))
 
 
-def layer_groups(layer, process, first):
-    """Paths of one layer as groups in print order; each group is a list of (wire, kind, width, speed).
+def layer_kinds(layer):
+    """Paths of a sliced layer (FDMSlicer.Layer) grouped by kind: {kind: [wire, ...]}.
+    (kind, index in this list) names a path for path edits (FDMPaths)."""
+    kinds = {}
+    for wire, kind in layer.pre + layer.paths:
+        kinds.setdefault(kind, []).append(wire)
+    for k, loop in enumerate(layer.walls):
+        kinds.setdefault("outer_wall" if k == 0 else "inner_wall", []).extend(loop)
+    return kinds
+
+
+EDIT_REACH = 1.0  # mm; a path edit only applies while its clicked point is this close to the path
+
+
+def _edits_by_wire(layer, edits):
+    """{id(wire): edit} for the edits of one layer ({(kind, index): edit}) whose point still lies on the path.
+    shortcut: paths are named by kind and index; after re-slicing an edit is dropped unless its point fits."""
+    import FreeCAD
+    import Part
+    out = {}
+    for kind, wires in layer_kinds(layer).items():
+        for n, wire in enumerate(wires):
+            e = edits.get((kind, n))
+            if e is None:
+                continue
+            point = e.get("point")
+            if point and wire.distToShape(Part.Vertex(FreeCAD.Vector(point[0], point[1], wire.BoundBox.ZMin)))[0] > EDIT_REACH:
+                continue
+            out[id(wire)] = e
+    return out
+
+
+def layer_groups(layer, process, first, edits=None):
+    """Paths of one layer as groups in print order; each group is a list of (wire, kind, width, speed, edit).
     Order: skirt/brim, inner walls, outer wall (it leans on the inner ones, OrcaSlicer default), then
-    infill, skins, bridges, support, ironing. Inside a group the order is free (see order_group)."""
+    infill, skins, bridges, support, ironing. Inside a group the order is free (see order_group).
+    edits: {(kind, index): edit dict} of this layer (see FDMJob.path_edits): "delete", "kind", "speed",
+    "flow", "seam" [x, y]; edit is that dict or None."""
     q, s = process.quality, process.speed
     width = q.initial_layer_line_width if first else q.line_width
+    by_wire = _edits_by_wire(layer, edits) if edits else {}
     groups = {}
+
+    def add(key, wire, kind):
+        e = by_wire.get(id(wire))
+        if e and e.get("delete"):
+            return
+        kind = (e or {}).get("kind", kind)
+        speed = (e or {}).get("speed") or _speed(kind, s, first)
+        groups.setdefault(key, []).append((wire, kind, width, speed, e))
+
     for wire, kind in layer.pre:
-        groups.setdefault(kind, []).append((wire, kind, width, _speed(kind, s, first)))
+        add(kind, wire, kind)
     for k in reversed(range(len(layer.walls))):
-        kind = "outer_wall" if k == 0 else "inner_wall"
-        groups.setdefault(f"wall{k}", []).extend((w, kind, width, _speed(kind, s, first)) for w in layer.walls[k])
+        for w in layer.walls[k]:
+            add(f"wall{k}", w, "outer_wall" if k == 0 else "inner_wall")
     for wire, kind in layer.paths:
-        groups.setdefault(kind, []).append((wire, kind, width, _speed(kind, s, first)))
+        add(kind, wire, kind)
     return list(groups.values())
 
 
 def _seam_index(points, seam, pos):
-    """Start vertex of a closed loop: back (max Y) for aligned/back, nearest to pos, or random."""
+    """Start vertex of a closed loop: back (max Y) for aligned/back, nearest to pos, or random.
+    seam as (x, y): the vertex nearest to that point (a seam set by hand)."""
     ring = points[:-1]
+    if isinstance(seam, (list, tuple)):
+        return min(range(len(ring)), key=lambda i: (ring[i].x - seam[0]) ** 2 + (ring[i].y - seam[1]) ** 2)
     if seam == "nearest" and pos is not None:
         return min(range(len(ring)), key=lambda i: ring[i].distanceToPoint(pos))
     if seam == "random":
@@ -149,14 +217,14 @@ def _seam_index(points, seam, pos):
 
 def order_group(group, pos, seam):
     """Greedy nearest-first order of one group: closed loops start at their seam, open lines may run backwards.
-    Returns [(points, kind, width, speed)] and the end position."""
-    items = [(wire_points(w), kind, width, speed, w.isClosed()) for w, kind, width, speed in group]
+    Returns [(points, kind, width, speed, edit)] and the end position."""
+    items = [(wire_points(w), kind, width, speed, w.isClosed(), e) for w, kind, width, speed, e in group]
     ordered = []
     while items:
         best, best_d, best_pts = None, None, None
-        for n, (pts, _, _, _, closed) in enumerate(items):
+        for n, (pts, _, _, _, closed, e) in enumerate(items):
             if closed:
-                k = _seam_index(pts, seam, pos)
+                k = _seam_index(pts, (e or {}).get("seam") or seam, pos)
                 candidates = [pts[k:-1] + pts[:k] + [pts[k]]]
             else:
                 candidates = [pts, pts[::-1]]
@@ -164,14 +232,14 @@ def order_group(group, pos, seam):
                 d = 0.0 if pos is None else c[0].distanceToPoint(pos)
                 if best_d is None or d < best_d:
                     best, best_d, best_pts = n, d, c
-        _, kind, width, speed, _ = items.pop(best)
-        ordered.append((best_pts, kind, width, speed))
+        _, kind, width, speed, _, e = items.pop(best)
+        ordered.append((best_pts, kind, width, speed, e))
         pos = best_pts[-1]
     return ordered, pos
 
 
-def make_gcode(layers, process, printer, filament):
-    """Complete G-code text for the layers."""
+def make_gcode(layers, process, printer, filament, edits=None):
+    """Complete G-code text for the layers. edits: path edits per layer index, {i: {(kind, index): edit}}."""
     temps = {"bed": f"{filament.firstlayer_headbed_tmp:.0f}", "nozzle": f"{filament.firstlayer_nozzle_tmp:.0f}"}
     w = _Writer(origin_offset(printer), filament, process)
     w.emit(f"; generated by FreeCAD FDM workbench, process: {process.name}")
@@ -182,13 +250,15 @@ def make_gcode(layers, process, printer, filament):
         w.emit(f"G1 Z{layer.z:.3f} F600")
         if i == 1:
             w.emit("M106 S255 ; part cooling fan on from the second layer")
-        for group in layer_groups(layer, process, i == 0):
+        marked = None
+        for group in layer_groups(layer, process, i == 0, (edits or {}).get(i)):
             ordered, _ = order_group(group, w.pos, process.quality.seam_position)
-            # preview markers like OrcaSlicer / Cura: kind and line width of the group (see read_gcode)
-            w.emit(f";TYPE:{group[0][1]}")
-            w.emit(f";WIDTH:{group[0][2]:.3f}")
-            for points, kind, width, speed in ordered:
-                w.extrude_path(points, width, layer.height, speed, FLOW.get(kind, 1.0))
+            for points, kind, width, speed, e in ordered:
+                if (kind, width) != marked:  # preview markers like OrcaSlicer / Cura (see read_gcode)
+                    w.emit(f";TYPE:{kind}")
+                    w.emit(f";WIDTH:{width:.3f}")
+                    marked = (kind, width)
+                w.extrude_path(points, width, layer.height, speed, (e or {}).get("flow", FLOW.get(kind, 1.0)))
     w.emit(END_GCODE.rstrip())
     return "\n".join(w.lines) + "\n"
 

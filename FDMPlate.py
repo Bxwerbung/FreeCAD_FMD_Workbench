@@ -197,13 +197,9 @@ def _faces_node(faces, color):
 
 
 def layer_kinds(layer):
-    """Paths of a sliced layer (FDMSlicer.Layer) grouped by kind: {kind: [wire, ...]}."""
-    kinds = {}
-    for wire, kind in layer.pre + layer.paths:
-        kinds.setdefault(kind, []).append(wire)
-    for k, loop in enumerate(layer.walls):
-        kinds.setdefault("outer_wall" if k == 0 else "inner_wall", []).extend(loop)
-    return kinds
+    """Paths of a sliced layer grouped by kind: {kind: [wire, ...]} (FDMGcode.layer_kinds)."""
+    import FDMGcode
+    return FDMGcode.layer_kinds(layer)
 
 
 REGION_LIFT = 0.01  # mm; overhangs lie on the infill regions, lifted a little so both show and can be clicked
@@ -367,7 +363,7 @@ def print_moves(layer, process, first):
     moves, pos = [], None
     for group in FDMGcode.layer_groups(layer, process, first):
         ordered, pos = FDMGcode.order_group(group, pos, process.quality.seam_position)
-        moves += [(kind, width, [(p.x, p.y, p.z) for p in points]) for points, kind, width, _ in ordered]
+        moves += [(kind, width, [(p.x, p.y, p.z) for p in points]) for points, kind, width, _, _ in ordered]
     return moves
 
 
