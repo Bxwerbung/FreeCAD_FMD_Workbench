@@ -92,14 +92,16 @@ def simplify_ring(xy, tol=RESOLUTION):
     return np.vstack([first, second[1:-1]])
 
 
-def contours(mesh, z):
+def contours(mesh, z, cut=None):
     """Closed contours of mesh in the plane at height z: (Part wires, (n, 2) point arrays).
+    cut: mesh.crossSections result for z when already made (all layers in one call is much faster).
     Open polylines are dropped. A plane lying exactly in a flat face of the mesh cuts it into open pieces,
     so then the cut is redone a tiny bit higher or lower (the contours still go to z)."""
     import Part
     best = None
     for dz in (0.0, CUT_SHIFT, -CUT_SHIFT):
-        cut = mesh.crossSections([((0, 0, z + dz), (0, 0, 1))], 1e-6, True)[0]
+        if dz or cut is None:
+            cut = mesh.crossSections([((0, 0, z + dz), (0, 0, 1))], 1e-6, True)[0]
         open_ = sum(1 for p in cut if len(p) < 3 or p[0].distanceToPoint(p[-1]) > CLOSE_TOLERANCE)
         if best is None or open_ < best[0]:
             best = (open_, cut)
@@ -205,11 +207,15 @@ def slice_plate(plate, quality, tick=_none):
         mesh.addMesh(world_mesh(link))
     first = quality.initial_layer_print_height
     layers = []
-    for i, top in enumerate(layer_tops(mesh.BoundBox.ZMax, quality.layer_height, first)):
+    tops = layer_tops(mesh.BoundBox.ZMax, quality.layer_height, first)
+    heights = [first if i == 0 else quality.layer_height for i in range(len(tops))]
+    # cut in the middle of each layer: never exactly on a flat top or bottom face;
+    # one crossSections call for all planes (Benchy: 1 s instead of 18 s for 240 single calls)
+    mids = [top - height / 2 for top, height in zip(tops, heights)]
+    cuts = mesh.crossSections([((0, 0, z), (0, 0, 1)) for z in mids], 1e-6, True)
+    for top, height, z, cut in zip(tops, heights, mids, cuts):
         tick()
-        height = first if i == 0 else quality.layer_height
-        # cut in the middle of the layer: never exactly on a flat top or bottom face
-        wires, rings = contours(mesh, top - height / 2)
+        wires, rings = contours(mesh, z, cut)
         layers.append(Layer(top, height, wires, rings))
     return layers
 
