@@ -135,10 +135,21 @@ def region(wires):
     return _faces(area.getShape())
 
 
+MIN_FACE_AREA = 0.01  # mm²; far below one line width squared, nothing printable is lost
+
+
 def _faces(shape):
     """Area result as region: Area already returns faces for face input (Fill=Auto); rebuilding them with
-    makeFace cost most of the slicing time. None when empty."""
-    return shape if not shape.isNull() and shape.Faces else None
+    makeFace cost most of the slicing time. None when empty.
+    Clipper leaves slivers of about zero area where two boundaries almost coincide; the cut view's
+    triangulation fills them (an open hole drawn as solid), so they are dropped."""
+    import Part
+    if shape.isNull():
+        return None
+    faces = [f for f in shape.Faces if abs(f.Area) >= MIN_FACE_AREA]
+    if len(faces) == len(shape.Faces):
+        return shape if faces else None
+    return Part.Compound(faces) if faces else None
 
 
 def _area(shape):

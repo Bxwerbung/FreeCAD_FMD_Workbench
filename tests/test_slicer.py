@@ -85,6 +85,14 @@ def sizes(wires):
     return sorted(round(w.BoundBox.XLength, 3) for w in wires)
 
 
+# Clipper sliver: two almost equal squares leave a ~0 mm² strip, which the cut view drew filled
+# (Benchy chimney top: solid shown inside the hole); boolean drops it
+big = Part.Face(square(5))
+almost = big.translated(V(1e-4, 0, 0))
+assert FDMSlicer.boolean(big, almost, FDMSlicer.AREA_DIFFERENCE) is None
+assert abs(FDMSlicer.boolean(big, Part.Face(square(4)), FDMSlicer.AREA_DIFFERENCE).Area - 36) < 1e-6
+
+
 # 10 mm square, 2 loops at 0.46 mm: outer wall 9.54, inner wall 8.62, free inside 8.16
 layer = FDMSlicer.make_walls(FDMSlicer.Layer(0.2, 0.2, [square(5)]), 2, 0.46)
 assert [sizes(loop) for loop in layer.walls] == [[9.54], [8.62]], layer.walls
