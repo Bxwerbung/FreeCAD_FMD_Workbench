@@ -237,7 +237,7 @@ class FDMSliceCommand:
         plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
         process = fdm_models.load_processes()[FDMPanel.selected_index("process")]
         start = time.time()
-        layers = FDMSlicer.slice_plate(plate, process.quality)
+        layers = FDMSlicer.slice_process(plate, process)
         FDMPlate.show_layers(layers)
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.sliced", plate=plate.Label, layers=len(layers),
                                                   seconds=f"{time.time() - start:.1f}") + "\n")

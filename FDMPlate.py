@@ -94,17 +94,17 @@ _layers_view = None
 
 
 def show_layers(layers):
-    """Draw the contours of the given FDMSlicer layers; replaces an earlier preview."""
+    """Draw the toolpaths of the given FDMSlicer layers (walls, else contours); replaces an earlier preview."""
     global _layers_node, _layers_view
     hide_layers()
     if Gui.ActiveDocument is None:
         return
     points, counts = [], []
     for layer in layers:
-        for wire in layer.wires:
-            ring = [v.Point for v in wire.OrderedVertexes]
-            points += [(p.x, p.y, p.z) for p in ring + ring[:1]]
-            counts.append(len(ring) + 1)
+        for wire in [w for loop in layer.walls for w in loop] or layer.wires:
+            ring = wire.discretize(Deflection=0.01)  # Area offsets contain arcs, vertices alone would cut corners
+            points += [(p.x, p.y, p.z) for p in ring]
+            counts.append(len(ring))
     color = coin.SoBaseColor()
     color.rgb.setValue(1.0, 0.55, 0.0)
     coords = coin.SoCoordinate3()
