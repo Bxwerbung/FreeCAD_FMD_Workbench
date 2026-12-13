@@ -65,5 +65,19 @@
   "stage.support": "Stützen",
   "stage.paths": "Skirt, Brim und Ironing",
   "stage.gcode": "G-Code",
-  "stage.edit": "Bereichsänderungen"
+  "stage.edit": "Bereichsänderungen",
+  "panel.region": "Bereich",
+  "region.layer": "Schicht",
+  "region.area": "Fläche",
+  "region.kind": "Typ",
+  "region.density": "Infill-Dichte",
+  "region.pattern": "Muster",
+  "region.angle": "Brückenwinkel",
+  "region.apply": "Übernehmen",
+  "region.reset": "Zurücksetzen",
+  "region.sparse": "Infill (sparse)",
+  "region.solid": "Massiv",
+  "region.bridge": "Brücke",
+  "region.overhang": "Überhang (mit Stützen)",
+  "region.none": "Überhang ohne Stützen"
 }

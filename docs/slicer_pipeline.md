@@ -13,6 +13,8 @@ Finer stages (plan D, done): `FDMPipeline.STAGES` = layers -> walls -> cut -> in
 (`FDMSlicer.cut_layers/cut_walls/cut_analyse/path_infill/path_support/path_extras`); a run compares the settings
 with the cached ones and redoes only from the first affected stage (`FIELD_STAGE`/`SECTION_STAGE`);
 manual Slice steps to the next view, `FDM_NextStage` one fine stage.
+Region overrides (plan B, done): stage `edit` after `cut` applies `plate.RegionOverrides` (JSON: layer, point,
+from-kind, kind, density, pattern, angle); `FDMRegions.py` picks named region nodes of the cut view and edits them.
 Layer slider and nozzle (plan E, done): `FDMSliders.py`, layer range per SoSwitch, path scrubber in print order
 (`FDMPlate.print_moves`); arcs follow the discretized points until `path_parts` (plan C) exists.
 

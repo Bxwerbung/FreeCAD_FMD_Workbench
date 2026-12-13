@@ -206,17 +206,29 @@ def layer_kinds(layer):
     return kinds
 
 
-def _cut_layer(layer):
+REGION_LIFT = 0.01  # mm; overhangs lie on the infill regions, lifted a little so both show and can be clicked
+
+
+def region_name(layer_index, region_index):
+    """Node name of a cut view region, found again by FDMRegions when it is clicked."""
+    return f"fdmregion_{layer_index}_{region_index}"
+
+
+def _cut_layer(layer, index):
+    """Contours as lines and every region of FDMSlicer.layer_regions as its own named node (clickable)."""
     import FDMGcode
+    import FDMSlicer
     sep = coin.SoSeparator()
     sep.addChild(_lines_node([[tuple(p) for p in FDMGcode.wire_points(w)] for w in layer.wires],
                              CUT_COLORS["contour"]))
-    regions = {"sparse": [layer.sparse], "solid": [layer.solid], "overhang": [layer.overhang],
-               "bridge": [face for face, _ in layer.bridges]}
-    for name, faces in regions.items():
-        faces = [f for f in faces if f is not None]
-        if faces:
-            sep.addChild(_faces_node(faces, CUT_COLORS[name]))
+    for n, (kind, face, _) in enumerate(FDMSlicer.layer_regions(layer)):
+        node = _faces_node([face], CUT_COLORS[kind])
+        if kind == "overhang":
+            lift = coin.SoTranslation()
+            lift.translation.setValue(0, 0, REGION_LIFT)
+            node.insertChild(lift, 0)
+        node.setName(region_name(index, n))
+        sep.addChild(node)
     return sep
 
 
@@ -251,7 +263,7 @@ def _layer_nodes(name, result, width, offset):
     if name in ("cut", "sliced"):
         layer_z.extend(layer.z for layer in result)
     if name == "cut":
-        return [_cut_layer(layer) for layer in result]
+        return [_cut_layer(layer, i) for i, layer in enumerate(result)]
     if name == "sliced":
         return [_sliced_layer(layer, width) for layer in result]
     import FDMGcode

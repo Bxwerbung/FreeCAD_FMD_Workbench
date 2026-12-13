@@ -65,5 +65,19 @@
   "stage.support": "support",
   "stage.paths": "skirt, brim and ironing",
   "stage.gcode": "G-code",
-  "stage.edit": "region changes"
+  "stage.edit": "region changes",
+  "panel.region": "Region",
+  "region.layer": "Layer",
+  "region.area": "Area",
+  "region.kind": "Type",
+  "region.density": "Infill density",
+  "region.pattern": "Pattern",
+  "region.angle": "Bridge angle",
+  "region.apply": "Apply",
+  "region.reset": "Reset",
+  "region.sparse": "Infill (sparse)",
+  "region.solid": "Solid",
+  "region.bridge": "Bridge",
+  "region.overhang": "Overhang (with support)",
+  "region.none": "Overhang without support"
 }

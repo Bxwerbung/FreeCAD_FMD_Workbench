@@ -33,6 +33,10 @@ try:
     assert FDMSlicer.region_at(middle, c.x, c.y, "sparse") == 0
     assert FDMSlicer.region_at(middle, c.x, c.y, "solid") is None
     assert FDMSlicer.region_at(middle, 100, 100, "sparse") is None
+    import FDMPlate  # each region is its own named node in the cut view, found again on a click
+    node = FDMPlate._cut_layer(middle, 25)
+    names = [node.getChild(k).getName().getString() for k in range(node.getNumChildren())]
+    assert FDMPlate.region_name(25, 0) in names, names
     sparse_paths = [k for _, k in FDMPipeline.run(plate, "paths", settings)[25].paths]
     assert "solid_infill" not in sparse_paths and "sparse_infill" in sparse_paths
 
