@@ -352,6 +352,14 @@ square_pts = np.array([[0, 0], [5, 0], [10, 0], [10, 10], [0, 10]], float)
 assert len(FDMSlicer.simplify_ring(square_pts, 0.01)) == 4  # point on a straight edge goes
 print("test_slicer simplify: ok")
 
+# slivers: dropped from a final region, kept (no slow face.Area) in results that feed the next boolean
+plate_face = Part.Face(square(5))
+sliver = Part.Face(Part.makePolygon([V(10, 0, 0.1), V(20, 0, 0.1), V(20, 0.0005, 0.1), V(10, 0.0005, 0.1), V(10, 0, 0.1)]))
+both = Part.Compound([plate_face, sliver])
+assert len(FDMSlicer._faces(both).Faces) == 1 and len(FDMSlicer._faces(both, clean=False).Faces) == 2
+assert FDMSlicer._faces(Part.Compound([]), clean=False) is None and FDMSlicer._faces(None) is None
+print("test_slicer slivers: ok")
+
 # --- mask to region: area must equal the cell count, also for tricky shapes ---
 g = FDMOctree.Grid(0.0, 0.0, 0.5, 12, 12)
 m = np.zeros((12, 12), bool)

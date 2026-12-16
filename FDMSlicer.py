@@ -139,14 +139,18 @@ def region(wires):
 MIN_FACE_AREA = 0.01  # mm²; far below one line width squared, nothing printable is lost
 
 
-def _faces(shape):
+def _faces(shape, clean=True):
     """Area result as region: Area already returns faces for face input (Fill=Auto); rebuilding them with
     makeFace cost most of the slicing time. None when empty.
     Clipper leaves slivers of about zero area where two boundaries almost coincide; the cut view's
-    triangulation fills them (an open hole drawn as solid), so they are dropped."""
+    triangulation fills them (an open hole drawn as solid), so they are dropped.
+    clean=False keeps them: for results that only feed the next boolean, as face.Area is the slow part
+    (Benchy exact: 10-18 s); the final region is cleaned."""
     import Part
-    if shape.isNull():
+    if shape is None or shape.isNull():
         return None
+    if not clean:
+        return shape if shape.Faces else None
     faces = [f for f in shape.Faces if abs(f.Area) >= MIN_FACE_AREA]
     if len(faces) == len(shape.Faces):
         return shape if faces else None
@@ -367,15 +371,16 @@ PATTERNS = {"crosshatch": (POCKET_ZIGZAG, True), "zig-zag": (POCKET_ZIGZAG, True
 _line_factor = {}  # pocket mode -> line length x stepover / area, measured once
 
 
-def boolean(a, b, op):
-    """2D boolean of two regions (faces or None) as a region; one pair per Area, chains give wrong results."""
+def boolean(a, b, op, clean=True):
+    """2D boolean of two regions (faces or None) as a region; one pair per Area, chains give wrong results.
+    clean: see _faces."""
     if a is None:
         return b if op == AREA_UNION else None
     if b is None:
         return None if op == AREA_INTERSECTION else a
     area = _area(a)
     area.add(b, op=op)
-    return _faces(area.getShape())
+    return _faces(area.getShape(), clean)
 
 
 def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
@@ -470,10 +475,10 @@ def split_infill_exact(layers, top_layers, bottom_layers, tick=_none):
         for j in [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]:
             if same(i, j):
                 continue
-            covered = boolean(covered, neighbour(j, z), AREA_INTERSECTION)
+            covered = boolean(covered, neighbour(j, z), AREA_INTERSECTION, clean=False)
             if covered is None:
                 break
-        layer.sparse = covered
+        layer.sparse = covered if covered is layer.inner else _faces(covered)
         layer.solid = None if covered is layer.inner else boolean(layer.inner, covered, AREA_DIFFERENCE)
         if not same(i, i + 1):
             layer.top = boolean(layer.inner, neighbour(i + 1, z), AREA_DIFFERENCE)
@@ -518,19 +523,20 @@ def find_overhangs_exact(layers, threshold_angle, line_width, tick=_none):
         z = layer.z - layer.height / 2
         below = _at(regions[i - 1], z)
         reach = layer.height / math.tan(math.radians(max(threshold_angle, 1)))
-        overhang = boolean(regions[i], _grown(below, reach) if below is not None else None, AREA_DIFFERENCE)
-        floating = boolean(regions[i], below, AREA_DIFFERENCE)
+        overhang = boolean(regions[i], _grown(below, reach, clean=False) if below is not None else None,
+                           AREA_DIFFERENCE, clean=False)
+        floating = boolean(regions[i], below, AREA_DIFFERENCE, clean=False)  # its slivers fail the area test below
         for face in floating.Faces if floating is not None else []:
             if face.Area < line_width ** 2:  # slivers along slanted walls, not a gap to bridge
                 continue
             angle = _bridge_angle_exact(face, below, z) if below is not None else None
             if angle is None:
                 continue
-            overhang = boolean(overhang, face, AREA_DIFFERENCE)
+            overhang = boolean(overhang, face, AREA_DIFFERENCE, clean=False)
             inside = boolean(layer.inner, face, AREA_INTERSECTION)
             if inside is not None:
                 layer.bridges.append((inside, angle))
-        layer.overhang = overhang
+        layer.overhang = _faces(overhang)
         _cut_bridges(layer)
     return layers
 
@@ -672,12 +678,12 @@ def _at(face, z):
     return None if face is None else face.translated(FreeCAD.Vector(0, 0, z - face.BoundBox.ZMin))
 
 
-def _grown(face, distance):
-    """face grown outwards by distance, or None."""
+def _grown(face, distance, clean=True):
+    """face grown outwards by distance, or None. clean: see _faces."""
     if face is None:
         return None
     shape = _area(face).makeOffset(offset=distance)
-    return _faces(shape)
+    return _faces(shape, clean)
 
 
 def make_support(layers, line_width, tick=_none):
@@ -691,10 +697,10 @@ def make_support(layers, line_width, tick=_none):
         z = layer.z - layer.height / 2
         source = j + 1 + SUPPORT_TOP_GAP_LAYERS
         if source < len(layers):
-            carry = boolean(_at(carry, z), _at(layers[source].overhang, z), AREA_UNION)
+            carry = boolean(_at(carry, z), _at(layers[source].overhang, z), AREA_UNION, clean=False)
         else:
             carry = _at(carry, z)
-        blocked = _grown(region(layer.wires), SUPPORT_XY_GAP)
+        blocked = _grown(region(layer.wires), SUPPORT_XY_GAP, clean=False)
         layer.support = boolean(carry, blocked, AREA_DIFFERENCE)
         carry = layer.support
         if layer.support is not None:
