@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass, field
 from .common import JSON_DIR, check_keys, defaults, get_list, get_num, get_str, read_json, warn, write_json
 
 PRINTER_JSON = os.path.join(JSON_DIR, "printer.json")
-# {bed} and {nozzle} become the first-layer temperatures of the filament (FDMGcode.make_gcode)
+# {bed} and {nozzle} become the first-layer temperatures of the filament, {max_e_feed} its max feed in mm/min (FDMGcode.make_gcode)
 START_GCODE = """M140 S{bed}
 M104 S{nozzle}
 G28 ; home

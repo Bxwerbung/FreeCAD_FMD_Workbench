@@ -51,7 +51,9 @@ assert "M109 S200" in gcode and "M190 S60" in gcode  # filament temperatures
 printer.start_gcode, printer.end_gcode = "M190 S{bed} ; {own}", "M84 ; my end"
 custom = FDMGcode.make_gcode(layers, process, printer, filament)
 assert "M190 S60 ; {own}" in custom and custom.rstrip().endswith("M84 ; my end")
-assert custom.index("M83") < custom.index(";LAYER:0")  # relative extrusion even if the start code lacks it
+assert custom.index("M83") < custom.index(";LAYER:0")
+printer.start_gcode = "G1 E5 F{max_e_feed}"  # 12 mm³/s / 2.4053 mm² * 60 = 299 mm/min, like OrcaSlicer's purge line
+assert "G1 E5 F299\n" in FDMGcode.make_gcode(layers, process, printer, filament)  # relative extrusion even if the start code lacks it
 printer.start_gcode, printer.end_gcode = Printer().start_gcode, Printer().end_gcode
 # total extrusion equals the wall lengths: 9.54 and 8.62 squares per layer
 e_total = sum(float(m) for m in re.findall(r"^G1 X\S+ Y\S+ E([\d.]+)$", gcode, re.M))
