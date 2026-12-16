@@ -5,6 +5,20 @@ from dataclasses import asdict, dataclass, field
 from .common import JSON_DIR, check_keys, defaults, get_list, get_num, get_str, read_json, warn, write_json
 
 PRINTER_JSON = os.path.join(JSON_DIR, "printer.json")
+# {bed} and {nozzle} become the first-layer temperatures of the filament (FDMGcode.make_gcode)
+START_GCODE = """M140 S{bed}
+M104 S{nozzle}
+G28 ; home
+M190 S{bed}
+M109 S{nozzle}
+G92 E0"""
+END_GCODE = """G91
+G1 Z5 F600 ; lift
+G90
+M104 S0
+M140 S0
+M107
+M84 ; motors off"""
 
 
 def _is_hex_color(value):
@@ -77,6 +91,8 @@ class Printer:
     default_filament: str = ""
     nozzles: list[Nozzle] = field(default_factory=lambda: [Nozzle()])
     dimensions: Dimensions = field(default_factory=Dimensions)
+    start_gcode: str = field(default=START_GCODE, metadata={"multiline": True})
+    end_gcode: str = field(default=END_GCODE, metadata={"multiline": True})
 
     @classmethod
     def from_dict(cls, data, where="printer"):
@@ -104,6 +120,8 @@ class Printer:
             ),
             nozzles=nozzles,
             dimensions=Dimensions.from_dict(dims_raw, f"{where}.dimensions"),
+            start_gcode=get_str(data, "start_gcode", d["start_gcode"], where, allow_empty=True, optional=True),
+            end_gcode=get_str(data, "end_gcode", d["end_gcode"], where, allow_empty=True, optional=True),
         )
 
 

@@ -47,6 +47,12 @@ gcode = FDMGcode.make_gcode(layers, process, printer, filament)
 assert gcode.count(";LAYER:") == 2
 assert "G1 Z0.200" in gcode and "G1 Z0.400" in gcode
 assert "M109 S200" in gcode and "M190 S60" in gcode  # filament temperatures
+# start / end G-code come from the printer; {bed} / {nozzle} filled in, other braces stay
+printer.start_gcode, printer.end_gcode = "M190 S{bed} ; {own}", "M84 ; my end"
+custom = FDMGcode.make_gcode(layers, process, printer, filament)
+assert "M190 S60 ; {own}" in custom and custom.rstrip().endswith("M84 ; my end")
+assert custom.index("M83") < custom.index(";LAYER:0")  # relative extrusion even if the start code lacks it
+printer.start_gcode, printer.end_gcode = Printer().start_gcode, Printer().end_gcode
 # total extrusion equals the wall lengths: 9.54 and 8.62 squares per layer
 e_total = sum(float(m) for m in re.findall(r"^G1 X\S+ Y\S+ E([\d.]+)$", gcode, re.M))
 expected = 2 * FDMGcode.extrusion(4 * (9.54 + 8.62), 0.46, 0.2, 1.75)

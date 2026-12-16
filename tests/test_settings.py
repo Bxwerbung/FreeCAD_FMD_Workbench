@@ -40,6 +40,13 @@ with tempfile.TemporaryDirectory() as d:
     assert len(after) == len(before) + 1 and after[-1].dimensions.width == 300.0, after[-1]
     assert after[:-1] == before
 
+    # start G-code is a multi-line text field; the text is saved as typed
+    w = dialog()
+    w.kind.setCurrentIndex(1)
+    w.page.scroll.widget().findChildren(QtWidgets.QPlainTextEdit)[0].setPlainText("G28\nG1 Z5")
+    w.save()
+    assert fdm_models.load_printers(printer_path)[0].start_gcode == "G28\nG1 Z5"
+
     # Cancel keeps the file as it is
     with open(printer_path, encoding="utf-8") as f:
         saved = f.read()

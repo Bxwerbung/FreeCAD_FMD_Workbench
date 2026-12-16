@@ -221,6 +221,10 @@ def _fields_form(obj, save, positive=(), options=None, units=None):
             editor.addItems(options[key])
             editor.setCurrentText(value)
             editor.currentTextChanged.connect(store)
+        elif isinstance(value, str) and f.metadata.get("multiline"):
+            editor = QtWidgets.QPlainTextEdit(value)
+            editor.setMinimumHeight(120)
+            editor.textChanged.connect(lambda e=editor, k=key: store(e.toPlainText(), k))
         elif isinstance(value, str):
             editor = QtWidgets.QLineEdit(value)
             editor.textChanged.connect(store)
