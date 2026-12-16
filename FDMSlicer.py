@@ -180,7 +180,8 @@ def make_walls(layer, wall_loops, line_width):
     length2 = np.maximum((d * d).sum(axis=1), 1e-12)
     layer.walls = [[] for _ in range(wall_loops)]
     for wire in loops.Wires:
-        p = np.array([wire.Vertexes[0].Point.x, wire.Vertexes[0].Point.y])
+        start = wire.discretize(Number=2)[0]  # wire.Vertexes wraps all ~300 vertices of a layer: 4x slower
+        p = np.array([start.x, start.y])
         t = np.clip(((p - a) * d).sum(axis=1) / length2, 0, 1)
         dist = np.hypot(*(a + t[:, None] * d - p).T).min()
         layer.walls[min(wall_loops - 1, max(0, round(dist / line_width - 0.5)))].append(wire)
