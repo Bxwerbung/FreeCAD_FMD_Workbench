@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 390" font-family="sans-serif" font-size="14">
+  <rect width="480" height="390" fill="#ffffff"/>
+  <text x="240" y="24" text-anchor="middle" fill="#222">Modell in Schichten (Scheiben mit Schichthöhe)</text>
+  <defs>
+    <g id="slab">
+      <!-- side band = layer height -->
+      <path d="M40 0 L240 -70 L440 0 L440 14 L240 84 L40 14 Z" fill="#6f7780"/>
+      <!-- top: wall band -->
+      <path d="M40 0 L240 -70 L440 0 L240 70 Z" fill="#8a9199"/>
+      <!-- top: infill inside the wall band -->
+      <path d="M80 0 L240 -56 L400 0 L240 56 Z" fill="#a5d8ff"/>
+    </g>
+  </defs>
+  <use href="#slab" y="270"/>
+  <use href="#slab" y="190"/>
+  <use href="#slab" y="110"/>
+  <g fill="#222" font-size="12">
+    <line x1="446" y1="110" x2="446" y2="124" stroke="#222"/>
+    <text x="452" y="122">h</text>
+  </g>
+  <g font-size="12">
+    <rect x="20" y="362" width="12" height="12" fill="#8a9199"/><text x="38" y="373">Wand</text>
+    <rect x="90" y="362" width="12" height="12" fill="#a5d8ff"/><text x="108" y="373">Infill</text>
+    <text x="170" y="373">h = Schichthöhe</text>
+  </g>
+</svg>
