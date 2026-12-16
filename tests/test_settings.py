@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as d:
     w = dialog()
     w.kind.setCurrentIndex(2)
     w.page.new()
-    for _ in range(5):
+    for _ in range(w.page.list.count() + 2):  # two more than there are: the last one must stay
         w.page.delete()
     assert w.page.list.count() == 1 and not w.page.delete_button.isEnabled()
     w.save()
