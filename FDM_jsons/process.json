@@ -3,7 +3,9 @@
     {
       "name": "0.20mm Standard @Creality Ender3V3SE 0.4",
       "source": "OrcaSlicer main: resources/profiles/Creality/process/0.20mm Standard @Creality Ender3V3SE 0.4.json (inherits fdm_process_creality_common -> fdm_process_common)",
-      "compatible_printers": ["Creality Ender-3 V3 SE 0.4 nozzle"],
+      "compatible_printers": [
+        "Creality Ender-3 V3 SE 0.4 nozzle"
+      ],
       "quality": {
         "layer_height": 0.2,
         "initial_layer_print_height": 0.2,
@@ -46,7 +48,9 @@
     {
       "name": "0.16mm Optimal @Creality Ender3V3SE 0.4",
       "source": "OrcaSlicer main: resources/profiles/Creality/process/0.16mm Optimal @Creality Ender3V3SE 0.4.json (inherits fdm_process_creality_common -> fdm_process_common)",
-      "compatible_printers": ["Creality Ender-3 V3 SE 0.4 nozzle"],
+      "compatible_printers": [
+        "Creality Ender-3 V3 SE 0.4 nozzle"
+      ],
       "quality": {
         "layer_height": 0.16,
         "initial_layer_print_height": 0.2,
@@ -89,7 +93,9 @@
     {
       "name": "0.12mm Fine @Creality Ender3V3SE 0.4",
       "source": "OrcaSlicer main: resources/profiles/Creality/process/0.12mm Fine @Creality Ender3V3SE 0.4.json (inherits fdm_process_creality_common -> fdm_process_common)",
-      "compatible_printers": ["Creality Ender-3 V3 SE 0.4 nozzle"],
+      "compatible_printers": [
+        "Creality Ender-3 V3 SE 0.4 nozzle"
+      ],
       "quality": {
         "layer_height": 0.12,
         "initial_layer_print_height": 0.2,
@@ -121,6 +127,420 @@
       "multimaterial": {
         "enable_prime_tower": true,
         "prime_tower_width": 60
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.12mm Standard @FF C5",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.12mm Standard @FF C5.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.4 nozzle",
+        "Flashforge Creator 5 Pro 0.4 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.12,
+        "initial_layer_print_height": 0.25,
+        "line_width": 0.42,
+        "initial_layer_line_width": 0.5,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 5,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 50,
+        "outer_wall_speed": 200,
+        "inner_wall_speed": 300,
+        "sparse_infill_speed": 270,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 25
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.20mm Standard @FF C5",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.20mm Standard @FF C5.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.4 nozzle",
+        "Flashforge Creator 5 Pro 0.4 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.2,
+        "initial_layer_print_height": 0.25,
+        "line_width": 0.42,
+        "initial_layer_line_width": 0.5,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 5,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 50,
+        "outer_wall_speed": 200,
+        "inner_wall_speed": 300,
+        "sparse_infill_speed": 270,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 28
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.24mm Standard @FF C5",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.24mm Standard @FF C5.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.4 nozzle",
+        "Flashforge Creator 5 Pro 0.4 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.24,
+        "initial_layer_print_height": 0.25,
+        "line_width": 0.42,
+        "initial_layer_line_width": 0.5,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 5,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 50,
+        "outer_wall_speed": 200,
+        "inner_wall_speed": 230,
+        "sparse_infill_speed": 230,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 28
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.18mm Standard @FF C5 0.6 nozzle",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.18mm Standard @FF C5 0.6 nozzle.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.6 nozzle",
+        "Flashforge Creator 5 Pro 0.6 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.18,
+        "initial_layer_print_height": 0.3,
+        "line_width": 0.62,
+        "initial_layer_line_width": 0.62,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 3,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 35,
+        "outer_wall_speed": 120,
+        "inner_wall_speed": 150,
+        "sparse_infill_speed": 100,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 28
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.30mm Standard @FF C5 0.6 nozzle",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.30mm Standard @FF C5 0.6 nozzle.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.6 nozzle",
+        "Flashforge Creator 5 Pro 0.6 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.3,
+        "initial_layer_print_height": 0.3,
+        "line_width": 0.62,
+        "initial_layer_line_width": 0.62,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 3,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 35,
+        "outer_wall_speed": 120,
+        "inner_wall_speed": 150,
+        "sparse_infill_speed": 100,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 28
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.42mm Standard @FF C5 0.6 nozzle",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.42mm Standard @FF C5 0.6 nozzle.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.6 nozzle",
+        "Flashforge Creator 5 Pro 0.6 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.42,
+        "initial_layer_print_height": 0.3,
+        "line_width": 0.62,
+        "initial_layer_line_width": 0.62,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 3,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 35,
+        "outer_wall_speed": 120,
+        "inner_wall_speed": 150,
+        "sparse_infill_speed": 100,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 28
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.32mm Standard @FF C5 0.8 nozzle",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.32mm Standard @FF C5 0.8 nozzle.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.6 nozzle",
+        "Flashforge Creator 5 Pro 0.6 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.32,
+        "initial_layer_print_height": 0.4,
+        "line_width": 0.82,
+        "initial_layer_line_width": 0.82,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 3,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 35,
+        "outer_wall_speed": 120,
+        "inner_wall_speed": 150,
+        "sparse_infill_speed": 100,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 28
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.4mm Standard @FF C5 0.8 nozzle",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.4mm Standard @FF C5 0.8 nozzle.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.8 nozzle",
+        "Flashforge Creator 5 Pro 0.8 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.4,
+        "initial_layer_print_height": 0.4,
+        "line_width": 0.82,
+        "initial_layer_line_width": 0.82,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 3,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 35,
+        "outer_wall_speed": 120,
+        "inner_wall_speed": 150,
+        "sparse_infill_speed": 100,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 28
+      },
+      "others": {
+        "skirt_loops": 0,
+        "brim_type": "no_brim",
+        "brim_width": 5,
+        "spiral_mode": false
+      }
+    },
+    {
+      "name": "0.48mm Standard @FF C5 0.8 nozzle",
+      "source": "OrcaSlicer: resources/profiles/Flashforge/process/0.48mm Standard @FF C5 0.8 nozzle.json (inherits 0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle -> fdm_process_flashforge_0.20 -> fdm_process_flashforge_common -> fdm_process_common)",
+      "compatible_printers": [
+        "Flashforge Creator 5 0.8 nozzle",
+        "Flashforge Creator 5 Pro 0.8 nozzle"
+      ],
+      "quality": {
+        "layer_height": 0.48,
+        "initial_layer_print_height": 0.4,
+        "line_width": 0.82,
+        "initial_layer_line_width": 0.82,
+        "seam_position": "aligned",
+        "ironing_type": "no ironing"
+      },
+      "strength": {
+        "wall_loops": 2,
+        "top_shell_layers": 3,
+        "bottom_shell_layers": 3,
+        "sparse_infill_density": 15,
+        "sparse_infill_pattern": "grid"
+      },
+      "speed": {
+        "initial_layer_speed": 35,
+        "outer_wall_speed": 120,
+        "inner_wall_speed": 150,
+        "sparse_infill_speed": 100,
+        "travel_speed": 500,
+        "default_acceleration": 10000
+      },
+      "support": {
+        "enable_support": false,
+        "support_type": "tree(auto)",
+        "support_threshold_angle": 30
+      },
+      "multimaterial": {
+        "enable_prime_tower": true,
+        "prime_tower_width": 28
       },
       "others": {
         "skirt_loops": 0,
