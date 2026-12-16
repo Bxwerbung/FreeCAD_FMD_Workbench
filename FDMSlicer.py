@@ -38,6 +38,7 @@ class Layer:
     top: object = None  # part of inner with nothing above it: the visible top surface (ironing)
     pre: list = field(default_factory=list)  # (wire, kind) printed before the walls: skirt, brim (stage 7)
     custom: list = field(default_factory=list)  # (face, density %, pattern): sparse regions with own settings
+    same: int = None  # index of an earlier layer with the same contours whose walls this one reuses (cut_walls)
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -255,11 +256,31 @@ def cut_layers(plate, process):
         return slice_plate(plate, process.quality, bar.tick)
 
 
+def _shift(below, layer):
+    """Vector from the cut height of layer below to that of layer."""
+    return FreeCAD.Vector(0, 0, (layer.z - layer.height / 2) - (below.z - below.height / 2))
+
+
 def cut_walls(layers, process):
+    """Walls of all layers; a layer with the same contours (within SAME_CONTOUR) as the one its predecessor
+    took its walls from reuses them, shifted up: a prismatic part computes its walls once.
+    Compared with that source layer, not the one below, so a slow taper cannot drift away step by step."""
+    widths = _widths(layers, process)
     with _Progress("progress.walls", len(layers)) as bar:
-        for layer, width in zip(layers, _widths(layers, process)):
-            make_walls(layer, process.strength.wall_loops, width)
+        for i, (layer, width) in enumerate(zip(layers, widths)):
             bar.tick()
+            layer.same = None
+            if i:
+                j = layers[i - 1].same if layers[i - 1].same is not None else i - 1
+                source = layers[j]
+                if widths[j] == width and layer.rings and len(layer.rings) == len(source.rings) \
+                        and _close_rings(layer.rings, source.rings) and _close_rings(source.rings, layer.rings):
+                    shift = _shift(source, layer)
+                    layer.walls = [[w.translated(shift) for w in loop] for loop in source.walls]
+                    layer.inner = None if source.inner is None else source.inner.translated(shift)
+                    layer.same = j
+                    continue
+            make_walls(layer, process.strength.wall_loops, width)
     return layers
 
 
@@ -293,11 +314,24 @@ def cut_stage(plate, process, voxel=True):
     return cut_analyse(cut_walls(cut_layers(plate, process), process), process, voxel)
 
 
+def _plain(layer):
+    """Infill of layer depends only on its inner area: all sparse, no skins, bridges or own settings."""
+    return layer.inner is not None and layer.sparse is layer.inner and layer.solid is None \
+        and not layer.bridges and not layer.custom
+
+
 def path_infill(layers, process):
+    """Infill of all layers; a plain layer whose walls come from the same source as the plain layer two
+    below (same angle) takes that layer's infill shifted up."""
     with _Progress("progress.infill", len(layers)) as bar:
         for i, (layer, width) in enumerate(zip(layers, _widths(layers, process))):
-            make_infill(layer, i, process.strength, width)
             bar.tick()
+            if i >= 2 and _plain(layer) and _plain(layers[i - 2]) and layer.same is not None \
+                    and layer.same in (layers[i - 2].same, i - 2):
+                shift = _shift(layers[i - 2], layer)
+                layer.paths = [(w.translated(shift), kind) for w, kind in layers[i - 2].paths]
+                continue
+            make_infill(layer, i, process.strength, width)
     return layers
 
 
@@ -353,15 +387,20 @@ def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
     import numpy as np
     import FDMOctree
     grid = rasters.grid
+    root = [layer.same if layer.same is not None else k for k, layer in enumerate(layers)]  # walls source
     for i, layer in enumerate(layers):
         tick()
         layer.sparse = layer.solid = layer.top = None
         if layer.inner is None or grid is None:
             continue
+        window = [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]
+        if all(0 <= j < len(layers) and root[j] == root[i] for j in window + [i + 1]):
+            layer.sparse = layer.inner  # the neighbours have the same contours (cut_walls): no skin, no top
+            continue
         z = layer.z - layer.height / 2
         own = rasters.get(i)[1]
         covered = own.copy()
-        for j in [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]:
+        for j in window:
             covered &= rasters.get(j)[1]
             if not covered.any():
                 break

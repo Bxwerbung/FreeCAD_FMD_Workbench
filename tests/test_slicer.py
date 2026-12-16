@@ -123,12 +123,38 @@ try:
     process.strength.wall_loops = 2
     layers = FDMSlicer.slice_process(FDMJob.plates(job)[0], process)
     assert len(layers) == 50 and all(len(l.walls) == 2 and l.inner is not None for l in layers)
+    # a cube computes its walls once; the other layers take them shifted to their own cut height
+    assert layers[0].same is None and all(l.same == 0 for l in layers[1:])
+    for l in layers:
+        mid_z = l.z - l.height / 2
+        assert abs(l.walls[0][0].BoundBox.ZMin - mid_z) < 1e-6 and abs(l.inner.BoundBox.ZMin - mid_z) < 1e-6
+    # plain infill comes from two layers below, shifted: same lines at the own height
+    lengths = [[round(w.Length, 6) for w, k in layers[i].paths if k == "sparse_infill"] for i in (18, 20)]
+    assert lengths[0] and lengths[0] == lengths[1]
+    assert all(abs(w.BoundBox.ZMin - (layers[20].z - layers[20].height / 2)) < 1e-6 for w, k in layers[20].paths)
     # the two stages one after the other give the same layers and paths as slice_process
     cut = FDMSlicer.cut_stage(FDMJob.plates(job)[0], process)
     assert len(cut) == 50 and all(l.paths == [] and len(l.walls) == 2 for l in cut)
     staged = FDMSlicer.path_stage(cut, process)
     assert [len(l.paths) for l in staged] == [len(l.paths) for l in layers]
     assert [len(l.pre) for l in staged] == [len(l.pre) for l in layers]
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
+# slow taper (radius 10 -> 9.5 over 10 mm, 0.01 mm per layer): reused walls never drift past SAME_CONTOUR
+doc = FreeCAD.newDocument("FDMSlicerTaper")
+try:
+    job = FDMJob.get_or_create_job(doc)
+    cone = doc.addObject("Part::Feature", "Cone")
+    cone.Shape = Part.makeCone(10, 9.5, 10)
+    doc.recompute()
+    FDMJob.add_model(FDMJob.plates(job)[0], cone)
+    layers = FDMSlicer.cut_walls(FDMSlicer.cut_layers(FDMJob.plates(job)[0], process), process)
+    assert any(l.same is not None for l in layers) and sum(l.same is None for l in layers) > 5
+    width = process.quality.line_width
+    for l in layers:
+        gap = (l.wires[0].BoundBox.XLength - l.walls[0][0].BoundBox.XLength) / 2  # contour to outer wall line
+        assert abs(gap - width / 2) <= FDMSlicer.SAME_CONTOUR + 1e-3, (l.z, gap)
 finally:
     FreeCAD.closeDocument(doc.Name)
 
