@@ -6,6 +6,7 @@
       "unit": "mm",
       "origin": "corner",
       "default_nozzle": "0.4",
+      "default_filament": "Creality Hyper PETG",
       "nozzles": [
         {
           "name": "0.4",
@@ -14,34 +15,28 @@
           "color": "#FF0000"
         },
         {
-          "name": "0.2",
-          "diameter": 0.2,
-          "loaded_filament": "",
+          "name": "0.4",
+          "diameter": 0.4,
+          "loaded_filament": "Creality Hyper PETG",
           "color": "#0000FF"
         },
         {
-          "name": "0.6",
-          "diameter": 0.6,
-          "loaded_filament": "",
+          "name": "0.4",
+          "diameter": 0.4,
+          "loaded_filament": "Creality Hyper PETG",
           "color": "#AA00FF"
         },
         {
-          "name": "0.8",
-          "diameter": 0.8,
-          "loaded_filament": "",
+          "name": "0.4",
+          "diameter": 0.4,
+          "loaded_filament": "Creality Hyper PETG",
           "color": "#FFFF00"
-        },
-        {
-          "name": "1.0",
-          "diameter": 1.0,
-          "loaded_filament": ""
         }
       ],
-      "default_filament": "Creality Hyper PETG",
       "dimensions": {
-        "width": 256,
-        "depth": 256,
-        "height": 256
+        "width": 256.0,
+        "depth": 256.0,
+        "height": 256.0
       },
       "start_gcode": "; start G-code from OrcaSlicer profile \"Flashforge Creator 5 Pro 0.4 nozzle\"\nM140 S{bed}\nM106 P101 S0 ; L+R_PLA_Turbo_Fan_0-255\nM106 P2 S0 ; Center_Fresch_Air_Input_Fan_for_PLA30%_(80_0-255)\nM191 S0 ; Chamber temp. max65C\nM106 S0 ; Model_Fan_(Heat_Break_Cooler_80-255)100%=255\nM106 P3 S0 ; Filter_Unit_Fan_0-255(ABS=255)\nM104 S{nozzle}\nG90\nM83\nG1 Z5 F2400\nT0\nM109 S{nozzle} T0\nG1 X256 Y0 Z0.2 F6000\nG1 E5 F{max_e_feed}\nG1 X216 E10 F{max_e_feed}",
       "end_gcode": "; end G-code from OrcaSlicer profile \"Flashforge Creator 5 Pro 0.4 nozzle\"\nG1 X150 Y150 E-1.2 F12000"
@@ -52,19 +47,22 @@
       "unit": "mm",
       "origin": "center",
       "default_nozzle": "0.4",
+      "default_filament": "Creality Hyper PETG",
       "nozzles": [
         {
           "name": "0.4",
           "diameter": 0.4,
-          "loaded_filament": "Creality Hyper PETG"
+          "loaded_filament": "Creality Hyper PETG",
+          "color": "#00FF00"
         }
       ],
-      "default_filament": "Creality Hyper PETG",
       "dimensions": {
-        "width": 220,
-        "depth": 220,
-        "height": 250
-      }
+        "width": 220.0,
+        "depth": 220.0,
+        "height": 250.0
+      },
+      "start_gcode": "M140 S{bed}\nM104 S{nozzle}\nG28 ; home\nM190 S{bed}\nM109 S{nozzle}\nG92 E0",
+      "end_gcode": "G91\nG1 Z5 F600 ; lift\nG90\nM104 S0\nM140 S0\nM107\nM84 ; motors off"
     }
   ]
 }
