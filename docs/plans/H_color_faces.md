@@ -1,0 +1,88 @@
+# Plan H: Einzelne Flächen einfärben
+
+Status: geplant, nichts umgesetzt. Stand 2026-12-17. Baut auf Plan G auf (`G_nozzle_per_body.md`).
+
+## Ziel
+Fläche am Modell anklicken, Düse wählen, fertig. Die Fläche wird bis zu einer einstellbaren Tiefe mit dieser Düse
+gedruckt, der Rest des Körpers mit seiner eigenen.
+
+Nicht in diesem Plan:
+- Teile einer Fläche bemalen (Pinsel). Für Schrift oder Logos bleibt der Weg über einen eigenen Körper.
+- Netze (STL, 3MF). Sie haben keine Flächen, nur Dreiecke. Ausweg: in der Part-Werkbank in einen Körper umwandeln.
+
+## Grundidee
+Die Farbe ist eine **Eigenschaft am Modell-Link**. Der dünne Farbkörper entsteht erst beim Slicen und taucht im
+Dokument nicht auf.
+
+Verworfen: ein Befehl, der den dünnen Körper als eigenes Objekt auf die Platte legt. Er müsste beim Verschieben und
+Drehen mitwandern, Auto-Drop würde ihn auf die Platte fallen lassen, und er müsste im Ordner „Modelle“ immer hinter
+seinem Modell stehen.
+
+Der Slicer kann den Rest schon: Wo sich zwei Körper überlappen, bekommt der spätere die Fläche
+(`FDMSlicer._layer_of_parts`). Wände, Infill, Düsenwechsel, Turm und die Ansicht nach Düsenfarbe folgen daraus.
+
+## Daten
+Am Link, angelegt wie `Nozzle`:
+- `FaceNozzles` (JSON, versteckt): Liste aus `{"face": "Face6", "nozzle": 2, "point": [x, y, z]}`. Der Punkt liegt auf
+  der Fläche, in Koordinaten des Modells ohne Platzierung.
+- `FaceDepth` (Länge): Tiefe für alle Flächen dieses Modells, im Eigenschaften-Editor änderbar. Vorgabe ist die
+  doppelte Linienbreite, rund 0,84 mm.
+
+**Geändertes Original:** FreeCAD nummeriert Flächen dann oft neu, aus `Face6` wird `Face8`. Deshalb der Punkt: Liegt er
+nicht mehr auf der genannten Fläche, gilt die Fläche, auf der er jetzt liegt. Gibt es keine, wird die Einfärbung
+nicht gedruckt und es kommt eine Warnung. Sie darf nie still auf eine falsche Fläche springen.
+
+## Schritte
+
+### 1. Slicer
+- `FDMSlicer.face_body(face, depth)`: Die Fläche in Dreiecke zerlegen, jeden Punkt entlang seiner Normalen
+  um `depth` nach innen und um 0,1 mm nach außen schieben, am Rand schließen. Ergebnis ist ein geschlossenes Netz wie bei
+  den Modellen. Die 0,1 mm außen verhindern schmale Reste der Grundfarbe an der Oberfläche.
+- `slice_plate`: Die Farbkörper kommen direkt hinter ihr Modell in die Liste. In jeder Schicht werden sie auf die
+  Fläche ihres Modells beschnitten. So ragt nichts heraus, auch die 0,1 mm nicht.
+- Flächen mit derselben Düse wie ihr Modell überspringen.
+- Die Höhe der Platte kommt weiter nur aus den Modellen, sonst entstünde oben eine leere Schicht.
+- `FDMJob.nozzles_used(link)` liefert die Düse des Modells und die seiner Flächen. `_nozzle_problem`, `_bed_warning` und
+  `slice_plate` fragen heute nur nach der Düse des Modells und müssen umgestellt werden.
+
+Fertig, wenn bei einem Würfel mit eingefärbter Deckfläche nur die obersten Schichten Düse 2 benutzen, bei einer
+eingefärbten Seitenfläche jede Schicht einen Streifen der richtigen Breite hat und der G-Code ohne eingefärbte Flächen
+bleibt wie vorher.
+
+### 2. Bedienung und Anzeige
+- Befehl „Fläche einfärben“ (Toolbar, Menü) als Schalter, weil ein Klick in dieser Werkbank sonst immer das ganze
+  Modell wählt (`FDMSelection`). Solange er an ist, bleibt die angeklickte Fläche gewählt und am Mauszeiger öffnet sich
+  das Düsenmenü aus Plan G, ergänzt um „Wie das Modell“ zum Zurücknehmen. Esc oder ein zweiter Klick auf den Befehl
+  beendet ihn.
+- Klick auf ein Netz: Hinweis, dass es keine Flächen hat.
+- Der Befehl gilt nur in der Modell-Ansicht.
+- Anzeige mit `link.ViewObject.setElementColors` in `FDMPlate.color_models`. Beim Verlassen der Werkbank kommen die
+  alten Farben zurück, wie beim Modell selbst.
+
+Fertig, wenn Einfärben, Zurücknehmen, Verschieben, Speichern und erneutes Öffnen in der Oberfläche stimmen.
+
+### 3. Geändertes Original
+- Suche über den gespeicherten Punkt und Warnung, wie unter „Daten“ beschrieben.
+
+Fertig, wenn nach einer neuen Bohrung im Original dieselbe Fläche farbig bleibt und nach dem Löschen der Fläche die
+Warnung kommt.
+
+Reihenfolge 1 → 2 → 3. Vor Schritt 3 sollte der Befehl nicht ernsthaft benutzt werden, weil die Farbe nach einer
+Änderung am Modell falsch sitzen kann.
+
+## Vorab geprüft (FreeCAD 26.3)
+- **Farbkörper:** An Zylinder, Kugel, Würfel mit Bohrung und rundum verrundetem Würfel (Radius 2 mm) ergab jede Fläche
+  ein geschlossenes Netz. An Kugel und Zylinder stimmt die Schnittfläche mit der Rechnung überein (38,1 statt 38,2 mm²).
+- **Nicht geeignet** ist `makeOffsetShape` von FreeCAD: Es scheitert an Kugelflächen, also an jeder verrundeten Ecke.
+- **Anzeige:** `setElementColors` am Link wirkt auch über der Düsenfarbe des Modells.
+
+## Grenzen und Risiken
+- **Senkrechte Flächen kosten viele Wechsel.** Eine eingefärbte Seitenfläche braucht in jeder ihrer Schichten die zweite Düse,
+  also Wechsel, Zeit und Turm über die ganze Höhe. Deck- und Bodenflächen brauchen nur wenige Schichten.
+- **Kanten:** Die Farbe ist an der Nachbarfläche als Streifen in Breite der Tiefe zu sehen.
+- **Oben und unten rundet die Tiefe auf ganze Schichten.** 0,84 mm sind bei 0,2 mm Schichthöhe 4 Schichten. Bei hellem
+  Filament auf dunklem kann das durchscheinen, dann `FaceDepth` erhöhen.
+- **Zu schmal:** Ist der Streifen schmaler als eine Wandbahn, greift die vorhandene Warnung (`_warn_thin`).
+- **Enge Innenrundungen:** Außen trägt die Fläche 0,1 mm auf. Bei Radien unter 0,1 mm überschneidet sich das Netz.
+  Dünne Wände unter der Tiefe werden ganz durchgefärbt.
+- **Rechenzeit:** Jeder Farbkörper wird einzeln geschnitten. Bei vielen Flächen messen.
