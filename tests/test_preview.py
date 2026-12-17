@@ -54,9 +54,22 @@ try:
         coords, faceset = node.getChild(1), node.getChild(2)
         return {round(coords.point[k][2], 6) for k in faceset.coordIndex if k >= 0}
 
+    def polygon_sizes(node):
+        sizes, size = set(), 0
+        for k in node.getChild(2).coordIndex:
+            sizes, size = (sizes | {size}, 0) if k == -1 else (sizes, size + 1)
+        return sizes
+
     for layer in FDMPipeline.run(plate, "edit", settings):
         for kind, face, _ in FDMSlicer.layer_regions(layer):
             assert drawn_z(FDMPlate._faces_node([face], (1, 1, 1))) == {round(layer.z - layer.height / 2, 6)}, kind
+            # the cut view draws each region as a slab from the layer's bottom to its top
+            slab = FDMPlate._faces_node([face], (1, 1, 1), layer.height)
+            assert drawn_z(slab) == {round(layer.z - layer.height, 6), round(layer.z, 6)}, kind
+            assert polygon_sizes(slab) == {3}, kind
+        sides = FDMPlate._sides_node(layer, (1, 1, 1))  # closed along the contours by quads
+        assert drawn_z(sides) == {round(layer.z - layer.height, 6), round(layer.z, 6)}
+        assert polygon_sizes(sides) == {4}
     stray = Part.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
                                    "tessellate_origin_face.brep")).Faces[0]
     assert any(v.z < 1 for v in stray.tessellate(0.05)[0])  # OCC still adds the stray node

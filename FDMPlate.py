@@ -1,4 +1,5 @@
 import FreeCADGui as Gui
+import numpy as np
 from pivy import coin
 
 import fdm_models
@@ -147,7 +148,7 @@ def _mesh_node(meshes, color):
 
 # --- views of the pipeline stages (FDMPipeline): model, cut, sliced, gcode ---
 VIEWS = ["model", "cut", "sliced", "gcode"]
-CUT_COLORS = {"contour": (0.1, 0.1, 0.1), "sparse": (0.85, 0.85, 0.6), "solid": (0.6, 0.3, 0.8),
+CUT_COLORS = {"contour": (0.1, 0.1, 0.1), "sparse": (0.6, 0.8, 1.0), "solid": (0.6, 0.3, 0.8),
               "overhang": (1.0, 0.1, 0.1), "bridge": (0.2, 0.4, 1.0), "wall": (0.55, 0.55, 0.55)}
 MODEL_TRANSPARENCY = 70  # models in the cut view: see the layers through them
 
@@ -177,20 +178,45 @@ def _lines_node(polylines, color):
     return sep
 
 
-def _faces_node(faces, color):
-    """Filled regions (flat Part faces or shapes) as triangles in one colour."""
+def _faces_node(faces, color, height=0.0):
+    """Filled regions (flat Part faces or shapes) as triangles in one colour; height > 0: top and bottom of
+    a slab reaching height / 2 above and below the face (the sides: _sides_node)."""
     points, index = [], []
     for face in faces:
         verts, tris = face.tessellate(0.05)
+        if not tris:
+            continue
+        verts, tris = np.array([(v.x, v.y, v.z) for v in verts]), np.array(tris)
         # OCC sometimes adds a stray node at the origin to a valid face (tests/data/tessellate_origin_face.brep):
         # a triangle from the region down to z = 0; triangles leaving the face's plane are dropped
-        z = face.BoundBox.ZMin
-        off = {k for k, v in enumerate(verts) if abs(v.z - z) > 1e-6}
-        for t in tris:
-            if off and off.intersection(t):
-                continue
-            index += [len(points) + t[0], len(points) + t[1], len(points) + t[2], -1]
-        points += [(v.x, v.y, v.z) for v in verts]
+        flat = np.abs(verts[:, 2] - face.BoundBox.ZMin) <= 1e-6
+        tris = tris[flat[tris].all(axis=1)]
+        for dz, order in ((height / 2, [0, 1, 2]), (-height / 2, [0, 2, 1])) if height else ((0.0, [0, 1, 2]),):
+            base = sum(len(p) for p in points)
+            points.append(verts + (0, 0, dz))
+            index.append(np.hstack([tris[:, order] + base, np.full((len(tris), 1), -1)]).ravel())
+    return _indexed_node(points, index, color)
+
+
+def _sides_node(layer, color):
+    """Side walls of a layer's slab along its contours (inside, the slabs of the regions touch)."""
+    z0, z1 = layer.z - layer.height, layer.z
+    points, index = [], []
+    for ring in layer.rings or []:
+        n = len(ring)
+        base = sum(len(p) for p in points)
+        points.append(np.vstack([np.column_stack([ring, np.full(n, z)]) for z in (z1, z0)]))
+        k = np.arange(n)
+        quads = np.column_stack([k, k + n, (k + 1) % n + n, (k + 1) % n]) + base
+        index.append(np.hstack([quads, np.full((n, 1), -1)]).ravel())
+    return _indexed_node(points, index, color)
+
+
+def _indexed_node(points, index, color):
+    """SoSeparator with one colour and an indexed face set of points (list of (n, 3) arrays) and index
+    (list of int arrays, -1 ends a polygon)."""
+    points = np.vstack(points).tolist() if points else []
+    index = np.concatenate(index).tolist() if index else []
     sep = coin.SoSeparator()
     material = coin.SoMaterial()
     material.diffuseColor.setValue(*color)
@@ -218,14 +244,16 @@ def region_name(layer_index, region_index):
 
 
 def _cut_layer(layer, index):
-    """Contours as lines and every region of FDMSlicer.layer_regions as its own named node (clickable)."""
+    """Contours as lines and every region of FDMSlicer.layer_regions as its own named node (clickable), drawn
+    as a slab of the layer's height."""
     import FDMGcode
     import FDMSlicer
     sep = coin.SoSeparator()
     sep.addChild(_lines_node([[tuple(p) for p in FDMGcode.wire_points(w)] for w in layer.wires],
                              CUT_COLORS["contour"]))
+    sep.addChild(_sides_node(layer, CUT_COLORS["wall"]))  # not named: a click goes to the regions
     for n, (kind, face, _) in enumerate(FDMSlicer.layer_regions(layer)):
-        node = _faces_node([face], CUT_COLORS[kind])
+        node = _faces_node([face], CUT_COLORS[kind], layer.height)
         if kind == "overhang":
             lift = coin.SoTranslation()
             lift.translation.setValue(0, 0, REGION_LIFT)
