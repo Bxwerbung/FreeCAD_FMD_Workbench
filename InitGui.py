@@ -9,7 +9,6 @@ class FDM(Workbench):
 
     MenuText = "FDM"
     ToolTip = "FDM-Werkbank"
-    Icon = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "MeineWerkbank", "icon.png")
 
     def Initialize(self):
         self.appendToolbar("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "FDM_Settings", "MeineWerkbank_Hallo"])
@@ -64,4 +63,6 @@ class FDM(Workbench):
         return "Gui::PythonWorkbench"
 
 
+# set here, not in the class: FreeCAD runs this file with exec(), class bodies do not see its imports
+FDM.Icon = os.path.join(os.path.dirname(FDMGui.__file__), "icon.png")
 Gui.addWorkbench(FDM())
