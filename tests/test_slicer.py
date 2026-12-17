@@ -128,6 +128,10 @@ try:
     for l in layers:
         mid_z = l.z - l.height / 2
         assert abs(l.walls[0][0].BoundBox.ZMin - mid_z) < 1e-6 and abs(l.inner.BoundBox.ZMin - mid_z) < 1e-6
+    # the outline is built once (layer 0) and shifted up for the same layers, kept for later calls
+    assert FDMSlicer.outline(layers, 0) is FDMSlicer.outline(layers, 0)
+    reused = FDMSlicer.outline(layers, 30)
+    assert abs(reused.Area - 100) < 1e-6 and abs(reused.BoundBox.ZMin - (layers[30].z - layers[30].height / 2)) < 1e-6
     # plain infill comes from two layers below, shifted: same lines at the own height
     lengths = [[round(w.Length, 6) for w, k in layers[i].paths if k == "sparse_infill"] for i in (18, 20)]
     assert lengths[0] and lengths[0] == lengths[1]

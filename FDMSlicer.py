@@ -39,6 +39,7 @@ class Layer:
     pre: list = field(default_factory=list)  # (wire, kind) printed before the walls: skirt, brim (stage 7)
     custom: list = field(default_factory=list)  # (face, density %, pattern): sparse regions with own settings
     same: int = None  # index of an earlier layer with the same contours whose walls this one reuses (cut_walls)
+    outline: object = None  # region(wires), built once by outline() for the later stages; None = not built yet
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -134,6 +135,20 @@ def region(wires):
     area = Path.Area(Fill=1)
     area.add(Part.Compound(wires))
     return _faces(area.getShape())
+
+
+def outline(layers, i):
+    """region(layers[i].wires), built on first use and kept on the layer (exact skins, overhangs, support
+    and brim all need it; Benchy exact: 9 s in find_overhangs_exact alone); a layer with the same
+    contours (layer.same) shifts its source's outline up instead."""
+    layer = layers[i]
+    if layer.outline is None:
+        source = layers[layer.same] if layer.same is not None else None
+        if source is not None and source.outline is not None:
+            layer.outline = source.outline.translated(_shift(source, layer))
+        else:
+            layer.outline = region(layer.wires)
+    return layer.outline
 
 
 MIN_FACE_AREA = 0.01  # mm²; far below one line width squared, nothing printable is lost
@@ -451,14 +466,8 @@ def split_infill_exact(layers, top_layers, bottom_layers, tick=_none):
     """split_infill without voxels: the neighbour layers' regions intersected with Area booleans.
     Exact at the contours, but up to top_layers + bottom_layers Area operations per layer (slow);
     neighbours with the same contours are skipped, so straight parts of a model cost almost nothing."""
-    regions = {}  # made on first use: layers whose neighbours are all the same never need one
-
-    def neighbour(j, z):
-        if not 0 <= j < len(layers):
-            return None
-        if j not in regions:
-            regions[j] = region(layers[j].wires)
-        return _at(regions[j], z)
+    def neighbour(j, z):  # outline made on first use: layers whose neighbours are all the same never need one
+        return _at(outline(layers, j), z) if 0 <= j < len(layers) else None
 
     def same(i, j):
         """Layer j has the same contours as layer i, so it covers all of i's inner area."""
@@ -514,7 +523,7 @@ def _bridge_angle_exact(face, below, z):
 def find_overhangs_exact(layers, threshold_angle, line_width, tick=_none):
     """find_overhangs without voxels: overhang = region minus the layer below grown by height / tan(angle);
     floating faces (nothing right below) resting on two opposite sides are bridges and need no support."""
-    regions = [region(layer.wires) for layer in layers]
+    regions = [outline(layers, i) for i in range(len(layers))]
     for i, layer in enumerate(layers):
         tick()
         layer.overhang, layer.bridges = None, []
@@ -700,7 +709,7 @@ def make_support(layers, line_width, tick=_none):
             carry = boolean(_at(carry, z), _at(layers[source].overhang, z), AREA_UNION, clean=False)
         else:
             carry = _at(carry, z)
-        blocked = _grown(region(layer.wires), SUPPORT_XY_GAP, clean=False)
+        blocked = _grown(outline(layers, j), SUPPORT_XY_GAP, clean=False)
         layer.support = boolean(carry, blocked, AREA_DIFFERENCE)
         carry = layer.support
         if layer.support is not None:
@@ -728,13 +737,13 @@ def make_skirt_brim(layers, others, width):
     if not layers or not layers[0].wires:
         return layers
     first = layers[0]
-    outline = region(first.wires)
-    brim_base = _outer_only(outline) if others.brim_type in ("auto_brim", "outer_only") else outline
+    base = outline(layers, 0)
+    brim_base = _outer_only(base) if others.brim_type in ("auto_brim", "outer_only") else base
     brim_loops = 0 if others.brim_type == "no_brim" else max(1, round(others.brim_width / width))
     area = _area(brim_base)
     for k in range(brim_loops):
         first.pre += [(w, "brim") for w in area.makeOffset(offset=width * (k + 0.5)).Wires]
-    skirt_area = _area(_outer_only(outline))
+    skirt_area = _area(_outer_only(base))
     start = brim_loops * width + SKIRT_DISTANCE
     for k in range(others.skirt_loops):
         first.pre += [(w, "skirt") for w in skirt_area.makeOffset(offset=start + width * (k + 0.5)).Wires]
