@@ -76,7 +76,11 @@ def _form():
     page = QtWidgets.QWidget()
     form = QtWidgets.QFormLayout(page)
     form.addRow(tr("region.layer"), QtWidgets.QLabel(f"{layer_index + 1}  (Z {layer.z:.2f} mm)"))
-    form.addRow(tr("region.area"), QtWidgets.QLabel(f"{face.Area:.1f} mm²"))
+    area = face.Area
+    if kind == "wall":  # the island: its band is what the inner area leaves free
+        inside = FDMSlicer.boolean(layer.inner, face, FDMSlicer.AREA_INTERSECTION)
+        area -= inside.Area if inside is not None else 0
+    form.addRow(tr("region.area"), QtWidgets.QLabel(f"{area:.1f} mm²"))
     if kind == "wall":
         return _wall_form(page, form, layer_index, face, point, extra)
     choices = FDMSlicer.INFILL_KINDS if kind in FDMSlicer.INFILL_KINDS else FDMSlicer.OVERHANG_KINDS
@@ -145,10 +149,11 @@ def _wall_form(page, form, layer_index, face, point, extra):
 
     def apply():
         override = {"layer": layer_index, "point": list(point), "from": "wall", "walls": count.value()}
-        _store(_without(layer_index, face) + [override])
+        _store(_without(layer_index, face, "wall") + [override])
 
     buttons = QtWidgets.QHBoxLayout()
-    for key, action in (("region.apply", apply), ("region.reset", lambda: _store(_without(layer_index, face)))):
+    for key, action in (("region.apply", apply),
+                        ("region.reset", lambda: _store(_without(layer_index, face, "wall")))):
         button = QtWidgets.QPushButton(tr(key))
         button.clicked.connect(action)
         buttons.addWidget(button)
@@ -156,11 +161,12 @@ def _wall_form(page, form, layer_index, face, point, extra):
     return page
 
 
-def _without(layer_index, face):
-    """The plate's overrides except those of layer_index whose point lies in face."""
+def _without(layer_index, face, kind=None):
+    """The plate's overrides except those of layer_index whose point lies in face (and come from kind:
+    a wall face is a whole island, the infill overrides on it stay)."""
     def inside(o):
         v = FreeCAD.Vector(o["point"][0], o["point"][1], face.BoundBox.ZMin)
-        return o["layer"] == layer_index and face.isInside(v, 1e-4, True)
+        return o["layer"] == layer_index and (kind is None or o["from"] == kind) and face.isInside(v, 1e-4, True)
     return [o for o in FDMJob.region_overrides(_plate) if not inside(o)]
 
 
@@ -175,6 +181,8 @@ def _store(overrides):
     import FDMPipeline
     global _selected
     FDMJob.set_region_overrides(_plate, overrides)
+    if _selected and _selected[3] is not None:  # its node may be reused in the rebuilt view
+        _selected[3].emissiveColor.setValue(0, 0, 0)
     _selected = None
     FDMPipeline.run(_plate, "edit", FDMGui._slice_settings())  # cheap; manual mode would show the old cut
     FDMGui.show_stage_view()

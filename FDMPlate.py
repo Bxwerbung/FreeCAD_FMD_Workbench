@@ -236,6 +236,7 @@ def layer_kinds(layer):
 
 
 REGION_LIFT = 0.01  # mm; overhangs lie on the infill regions, lifted a little so both show and can be clicked
+WALL_INSET = 0.005  # mm; island slab (wall band) this much below the top and above the bottom of the infill slabs
 
 
 def region_name(layer_index, region_index):
@@ -253,7 +254,8 @@ def _cut_layer(layer, index):
                              CUT_COLORS["contour"]))
     sep.addChild(_sides_node(layer, CUT_COLORS["wall"]))  # not named: a click goes to the regions
     for n, (kind, face, _) in enumerate(FDMSlicer.layer_regions(layer)):
-        node = _faces_node([face], CUT_COLORS[kind], layer.height)
+        # the island slab of a wall lies under the infill slabs, a little thinner: only its rim shows
+        node = _faces_node([face], CUT_COLORS[kind], layer.height - (2 * WALL_INSET if kind == "wall" else 0))
         if kind == "overhang":
             lift = coin.SoTranslation()
             lift.translation.setValue(0, 0, REGION_LIFT)
@@ -289,12 +291,37 @@ def _gcode_layer(paths, height, offset):
     return sep
 
 
+_cut_nodes = {}  # _cut_key -> (node, layer): cut view nodes of the last build, the layer keeps the ids valid
+
+
+def _cut_key(i, layer):
+    """Identity of what the cut view draws of layer i: after a region override the pipeline keeps the
+    region objects of all other layers, so their nodes are reused instead of tessellated again."""
+    # the stage copies get new lists, the wire objects stay: the first one stands for the contours
+    ids = [layer.wires[0] if layer.wires else None, layer.sparse, layer.solid, layer.overhang, layer.wall]
+    ids += [f for f, _ in layer.bridges] + [c[0] for c in layer.custom]
+    return (i, layer.height) + tuple(id(o) for o in ids) + tuple(a for _, a in layer.bridges) + \
+        tuple(c[1:] for c in layer.custom) + tuple(sorted(layer.wall_counts.items()))
+
+
+def _cut_layers(layers):
+    global _cut_nodes
+    nodes, kept = [], {}
+    for i, layer in enumerate(layers):
+        key = _cut_key(i, layer)
+        node = _cut_nodes[key][0] if key in _cut_nodes else _cut_layer(layer, i)
+        kept[key] = (node, layer)
+        nodes.append(node)
+    _cut_nodes = kept
+    return nodes
+
+
 def _layer_nodes(name, result, width, offset):
     layer_z.clear()
     if name in ("cut", "sliced"):
         layer_z.extend(layer.z for layer in result)
     if name == "cut":
-        return [_cut_layer(layer, i) for i, layer in enumerate(result)]
+        return _cut_layers(result)
     if name == "sliced":
         return [_sliced_layer(layer, width) for layer in result]
     import FDMGcode

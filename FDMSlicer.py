@@ -40,9 +40,9 @@ class Layer:
     custom: list = field(default_factory=list)  # (face, density %, pattern): sparse regions with own settings
     same: int = None  # index of an earlier layer with the same contours whose inner and walls this one reuses
     outline: object = None  # region(wires), built once by outline() for the later stages; None = not built yet
-    wall: object = None  # _Lazy wall band: contour region minus inner, printed as wall loops (clickable)
+    wall: object = None  # _Lazy region(wires), shared by the stage copies: outline() and the islands whose
+    # visible rim (outside inner) is the wall band of the cut view
     wall_counts: dict = field(default_factory=dict)  # island index in outline() -> own wall count (edit stage)
-    wall_custom: list = field(default_factory=list)  # (band face, wall count) of the islands in wall_counts
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -159,8 +159,11 @@ def region(wires):
 def outline(layers, i):
     """region(layers[i].wires), built on first use and kept on the layer (exact skins, overhangs, support
     and brim all need it; Benchy exact: 9 s in find_overhangs_exact alone); a layer with the same
-    contours (layer.same) shifts its source's outline up instead."""
+    contours (layer.same) shifts its source's outline up instead. After the pattern stage it is layer.wall,
+    which the stage copies share, so it is made once per slicing."""
     layer = layers[i]
+    if layer.wall is not None:
+        return layer.wall.get()
     if layer.outline is None:
         source = layers[layer.same] if layer.same is not None else None
         if source is not None and source.outline is not None:
@@ -211,29 +214,22 @@ class _Lazy:
         return self.value
 
 
-def _band(wires, inner):
-    """Wall band: contours and inner boundaries nested in one Area (costs about one region(); Benchy ~10 s
-    for all layers, so only made when the Boolean view or a click needs it)."""
-    import Part
-    import Path
-    area = Path.Area(Fill=1)
-    area.add(Part.Compound(wires + (inner.Wires if inner is not None else [])))
-    return _faces(area.getShape())
-
-
 def make_inner(layer, wall_loops, line_width):
     """layer.inner: what wall_loops walls at line_width leave free inside the contours, and layer.wall: the
-    band the walls fill (pattern stage)."""
+    contour region, made on demand (pattern stage). A wall band as its own face (contours and inner
+    boundaries in one Area) cost ~10 s on the Benchy plus its triangles; the cut view shows the band
+    as the rim of the region slab that the infill slabs do not cover."""
     layer.wall = None
     if not layer.wires or wall_loops < 1:
         layer.inner = region(layer.wires)
+        layer.wall = _Lazy(lambda inner=layer.inner: inner) if layer.wires else None
         return layer
     import Part
     import Path
     area = Path.Area(Fill=1)
     area.add(Part.Compound(layer.wires))
     layer.inner = _faces(area.makeOffset(offset=-line_width * wall_loops))
-    layer.wall = _Lazy(lambda wires=layer.wires, inner=layer.inner: _band(wires, inner))
+    layer.wall = _Lazy(lambda wires=layer.wires: region(wires))
     return layer
 
 
@@ -405,7 +401,7 @@ def _island_walls(layers, i, wall_loops, width):
 
 
 def set_wall_count(layers, i, point, n, width):
-    """Island of layer i that contains point gets n walls: its inner area, wall band and the infill regions
+    """Island of layer i that contains point gets n walls: its inner area and the infill regions
     follow. What fewer walls leave free becomes solid infill; what more walls take is cut out of every region."""
     layer = layers[i]
     islands = outline(layers, i).Faces
@@ -426,11 +422,6 @@ def set_wall_count(layers, i, point, n, width):
                          if f is not None]
     layer.solid = boolean(layer.solid, freed, AREA_UNION)
     layer.inner = boolean(boolean(layer.inner, island, AREA_DIFFERENCE), new_inner, AREA_UNION)
-    band = boolean(island, new_inner, AREA_DIFFERENCE)
-    rest = boolean(layer.wall.get() if layer.wall is not None else None, island, AREA_DIFFERENCE)
-    layer.wall = _Lazy(lambda: rest)
-    layer.wall_custom = [(f, c) for f, c in layer.wall_custom if boolean(f, island, AREA_INTERSECTION) is None]
-    layer.wall_custom += [(f, n) for f in (band.Faces if band is not None else [])]
     layer.wall_counts = {**layer.wall_counts, k: n}  # a new dict: the stage before keeps its own
 
 
@@ -772,7 +763,8 @@ OVERHANG_KINDS = ["overhang", "none"]         # an overhang can be told to need 
 
 def layer_regions(layer):
     """Selectable regions of a cut layer: [(kind, face, extra)]; extra = print angle of a bridge,
-    (density, pattern) of a sparse region with own settings, own wall count of a wall band, else None."""
+    (density, pattern) of a sparse region with own settings, own wall count of a wall band, else None.
+    A wall entry is a whole island (the infill regions lie on it; the cut view shows its rim)."""
     out = []
     for kind in ("sparse", "solid"):
         shape = getattr(layer, kind)
@@ -781,9 +773,8 @@ def layer_regions(layer):
     out += [("bridge", f, angle) for face, angle in layer.bridges for f in face.Faces]
     if layer.overhang is not None:
         out += [("overhang", f, None) for f in layer.overhang.Faces]
-    band = layer.wall.get() if layer.wall is not None else None
-    out += [("wall", f, None) for f in (band.Faces if band is not None else [])]
-    out += [("wall", f, n) for f, n in layer.wall_custom]
+    islands = layer.wall.get() if layer.wall is not None else None
+    out += [("wall", f, layer.wall_counts.get(k)) for k, f in enumerate(islands.Faces if islands is not None else [])]
     return out
 
 

@@ -92,6 +92,15 @@ try:
         FDMPlate.show_view("cut", list(cut), 0.42)
         assert FDMPlate.layer_nodes is not first  # another result: built again
         assert scene.getNumChildren() == 1  # the old view was removed
+        # a region override: only the changed layer's node is built again, the others are reused
+        b = cut[25].sparse.BoundBox
+        FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [b.Center.x, b.Center.y], "from": "sparse",
+                                             "kind": "solid"}])
+        FDMPipeline.invalidate(plate, "edit")
+        FDMPlate.show_view("cut", FDMPipeline.run(plate, "edit", settings), 0.42)
+        changed = [k for k, (a, n) in enumerate(zip(first, FDMPlate.layer_nodes)) if a is not n]
+        assert changed == [25], changed
+        FDMJob.set_region_overrides(plate, [])
     finally:
         FDMPlate.hide_view()
         FDMPlate.Gui = gui

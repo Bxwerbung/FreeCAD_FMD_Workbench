@@ -66,7 +66,7 @@ try:
     FDMJob.set_region_overrides(plate, [])
     base = FDMPipeline.run(plate, "edit", settings)[25]
     band = next(f for k, f, _ in FDMSlicer.layer_regions(base) if k == "wall")
-    assert abs(band.Area + base.inner.Area - 100) < 1e-3, band.Area
+    assert abs(band.Area - 100) < 1e-3, band.Area  # the whole island; the view shows its rim as the band
     loops, w = settings[1].strength.wall_loops, settings[1].quality.line_width
     side = lambda n: (10 - 2 * n * w) ** 2  # inner square left by n walls
     area = lambda shape: shape.Area if shape is not None else 0
@@ -80,8 +80,7 @@ try:
         assert abs(area(layer.solid) - max(0, side(n) - side(loops))) < 1e-3, (n, area(layer.solid))
         assert abs(area(layer.sparse) - min(side(n), side(loops))) < 1e-3, (n, area(layer.sparse))
         walls = [(f.Area, extra) for k, f, extra in FDMSlicer.layer_regions(layer) if k == "wall"]
-        assert [extra for _, extra in walls] == ([] if n == 0 else [n]), walls  # no walls: no band to click
-        assert n == 0 or abs(walls[0][0] - (100 - side(n))) < 1e-3, walls
+        assert [extra for _, extra in walls] == [n], walls  # the island stays clickable, also with 0 walls
         assert ("solid_infill" in {k for _, k in layer.paths}) == (n < loops)
 
     # side panel of a wall band: a wall count field; Apply stores the override for the clicked island
@@ -105,6 +104,16 @@ try:
         (FDMRegions._layers, FDMRegions._plate, FDMRegions._selected, FDMRegions._store,
          FDMRegions._process) = kept
     assert stored == [[{"layer": 25, "point": list(point), "from": "wall", "walls": 3}]], stored
+    # resetting the wall count of an island keeps the infill overrides that lie on it
+    island = FDMSlicer.layer_regions(layers[25])[n][1]
+    infill = {"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "solid"}
+    FDMJob.set_region_overrides(plate, [infill] + stored[0])
+    FDMRegions._plate = plate
+    try:
+        assert FDMRegions._without(25, island, "wall") == [infill]
+        assert FDMRegions._without(25, island) == []
+    finally:
+        FDMRegions._plate = kept[1]
     FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "bridge",
                                          "angle": 30.0}])
 
