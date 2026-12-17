@@ -30,7 +30,9 @@ class Nozzle:
     name: str = "0.4"
     diameter: float = 0.4
     loaded_filament: str = ""
-    color: str = "#00FF00"  # Hex "#RRGGBB"; Standard = Grundfarbe Grün aus Qts Farbauswahl
+    # Hex "#RRGGBB"; Standard = Grundfarbe Grün aus Qts Farbauswahl; compare=False: nur Anzeige, eine andere
+    # Farbe rechnet nichts neu (FDMPipeline.first_changed)
+    color: str = field(default="#00FF00", compare=False)
 
     @classmethod
     def from_dict(cls, data, where):

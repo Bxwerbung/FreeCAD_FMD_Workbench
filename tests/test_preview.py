@@ -192,4 +192,21 @@ try:
 finally:
     FDMPlate._links = links
 
+# models in the color of their nozzle: one overriding material first in the link's scene graph
+from pivy import coin
+roots = [coin.SoSeparator() for _ in range(2)]
+models = [SimpleNamespace(Nozzle=n, ViewObject=SimpleNamespace(RootNode=r)) for n, r in zip((2, 5), roots)]
+doc = FreeCAD.newDocument("Colors")
+FDMPlate._links = lambda d: models if d is doc else []
+try:
+    FDMPlate.color_models(["#FF0000", "#0000FF"])
+    FDMPlate.color_models(["#FF0000", "#00FF00"])  # again: changes the color, adds no second material
+    assert roots[0].getNumChildren() == 1 and roots[1].getNumChildren() == 0  # nozzle 5 does not exist
+    assert roots[0].getChild(0).diffuseColor[0].getValue() == (0, 1, 0)
+    FDMPlate.color_models([])
+    assert roots[0].getNumChildren() == 0
+finally:
+    FDMPlate._links = links
+    FreeCAD.closeDocument(doc.Name)
+
 print("test_preview: ok")

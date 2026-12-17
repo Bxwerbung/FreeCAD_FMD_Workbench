@@ -11,8 +11,8 @@ class FDM(Workbench):
     ToolTip = "FDM-Werkbank"
 
     def Initialize(self):
-        self.appendToolbar("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "FDM_Settings", "MeineWerkbank_Hallo"])
-        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "MeineWerkbank_Hallo", "Separator", "FDM_Move", "FDM_AutoDrop", "FDM_Center", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess", "FDM_Settings"])
+        self.appendToolbar("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Nozzle", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "FDM_Settings", "MeineWerkbank_Hallo"])
+        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "MeineWerkbank_Hallo", "Separator", "FDM_Nozzle", "FDM_Move", "FDM_AutoDrop", "FDM_Center", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess", "FDM_Settings"])
 
     def Activated(self):
         import FDMPlate
@@ -29,6 +29,7 @@ class FDM(Workbench):
         FDMGui.install_toolbar_boxes()
         import FDMPipeline
         FDMPipeline.install_observer()
+        FDMGui.install_model_colors()
 
     def Deactivated(self):
         import FDMPlate
@@ -52,12 +53,13 @@ class FDM(Workbench):
         FDMGui.uninstall_toolbar_boxes()
         import FDMPipeline
         FDMPipeline.uninstall_observer()
+        FDMGui.uninstall_model_colors()
 
     def ContextMenu(self, recipient):
-        # right-click on models in the 3D view: move with the dragger, toggle auto-drop, centre
+        # right-click on models in the 3D view: choose the nozzle, move with the dragger, toggle auto-drop, centre
         import FDMGui  # names imported at the top of InitGui are not visible inside methods
         if recipient == "View" and FDMGui.selected_models():
-            self.appendContextMenu("", ["Separator", "FDM_Move", "FDM_AutoDrop", "FDM_Center"])
+            self.appendContextMenu("", ["Separator", "FDM_Nozzle", "FDM_Move", "FDM_AutoDrop", "FDM_Center"])
 
     def GetClassName(self):
         return "Gui::PythonWorkbench"

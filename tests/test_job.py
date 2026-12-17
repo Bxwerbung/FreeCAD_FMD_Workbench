@@ -106,6 +106,40 @@ try:
     finally:
         FDMJob.uninstall_auto_drop()
 
+    # several sources at once (parts of a multi-colour model) keep their position to each other
+    base = doc.addObject("Part::Box", "Base")
+    cap = doc.addObject("Part::Box", "Cap")
+    base.Placement = FreeCAD.Placement(FreeCAD.Vector(50, 0, 5), FreeCAD.Rotation())
+    cap.Placement = FreeCAD.Placement(FreeCAD.Vector(60, 0, 15), FreeCAD.Rotation(FreeCAD.Vector(0, 0, 1), 90))
+    doc.recompute()
+    offset = cap.Placement.Base - base.Placement.Base
+    pair = FDMJob.add_models(plate1, [base, cap])
+    assert (pair[1].Placement.Base - pair[0].Placement.Base).isEqual(offset, 1e-9)
+    assert pair[1].Placement.Rotation.isSame(cap.Placement.Rotation)
+    common = FDMJob._common_box(pair)
+    assert abs(common.Center.x) < 1e-6 and abs(common.Center.y) < 1e-6 and abs(common.ZMin) < 1e-6, common
+    pair[0].Placement.Base.x += 30
+    pair[1].Placement.Base.x += 30
+    FDMJob.center_xy(*pair)
+    assert abs(FDMJob._common_box(pair).Center.x) < 1e-6
+    assert (pair[1].Placement.Base - pair[0].Placement.Base).isEqual(offset, 1e-9)
+
+    # nozzle per model: 1 for new models and for links from files without the property, saved with the document
+    import tempfile
+    assert [FDMJob.nozzle(p) for p in pair] == [1, 1]
+    FDMJob.set_nozzle(pair[1], 3)
+    pair[0].removeProperty("Nozzle")
+    assert [FDMJob.nozzle(p) for p in pair] == [1, 3]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "nozzles.FCStd")
+        doc.saveCopy(path)
+        copy_ = FreeCAD.openDocument(path, True)
+        try:
+            assert [FDMJob.nozzle(copy_.getObject(p.Name)) for p in pair] == [1, 3]
+        finally:
+            FreeCAD.closeDocument(copy_.Name)
+    FreeCAD.setActiveDocument(doc.Name)
+
     # STL file straight onto the plate: a mesh without Body, centred and resting on Z = 0
     import tempfile
     import Mesh

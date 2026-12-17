@@ -216,34 +216,68 @@ def import_file(doc, path):
 
 
 def add_model(plate, source):
-    link = plate.Document.addObject("App::Link", "FDM_ModelLink")
-    link.setLink(source)
-    link.Label = source.Label
-    models_folder(plate).addObject(link)
-    center_on_plate(link)
-    set_auto_drop(link, False)  # creates the property, so it can be switched in the property editor
-    return link
+    return add_models(plate, [source])[0]
 
 
-def center_on_plate(link):
-    """Move the link so its bounding box is centred in XY on the plate origin and rests on Z = 0.
-    The plate is drawn centred on the origin (FDMPlate), so the origin is the plate centre."""
-    link.Placement = FreeCAD.Placement()  # start from the original's own geometry
-    box = _bound_box(link)
-    if not box.isValid():
-        return  # empty shape, nothing to centre
-    link.Placement = FreeCAD.Placement(FreeCAD.Vector(-box.Center.x, -box.Center.y, -box.ZMin),
-                                       FreeCAD.Rotation())
+def add_models(plate, sources):
+    """Link the sources onto plate, centred in XY on its origin and resting on Z = 0 (the plate is drawn centred on
+    the origin, see FDMPlate). Several sources keep their position to each other: the parts of a multi-colour model."""
+    links = []
+    for source in sources:
+        link = plate.Document.addObject("App::Link", "FDM_ModelLink")
+        link.setLink(source)
+        link.Label = source.Label
+        models_folder(plate).addObject(link)
+        # a single model starts from its own geometry, without the original's placement
+        link.Placement = source.getGlobalPlacement() if len(sources) > 1 else FreeCAD.Placement()
+        links.append(link)
+    box = _common_box(links)
+    if box.isValid():  # else only empty shapes, nothing to centre
+        _shift(links, -box.Center.x, -box.Center.y, -box.ZMin)
+    for link in links:  # creates the properties, so they can be changed in the property editor
+        set_auto_drop(link, False)
+        set_nozzle(link, 1)
+    return links
 
 
-def center_xy(link):
-    """Move link in X and Y so its bounding box is centred on the plate; height and rotation stay."""
-    box = _bound_box(link)
-    if box.isValid():
+def _common_box(links):
+    common = FreeCAD.BoundBox()
+    for box in map(_bound_box, links):
+        if box.isValid():
+            common.add(box)
+    return common
+
+
+def _shift(links, x, y, z):
+    for link in links:
         placement = link.Placement
-        placement.Base.x -= box.Center.x
-        placement.Base.y -= box.Center.y
+        placement.Base += FreeCAD.Vector(x, y, z)
         link.Placement = placement
+
+
+def center_xy(*links):
+    """Move the links together in X and Y so their common bounding box is centred on the plate; height, rotation and
+    the position to each other stay."""
+    box = _common_box(links)
+    if box.isValid():
+        _shift(links, -box.Center.x, -box.Center.y, 0)
+
+
+def set_nozzle(link, number):
+    """Nozzle (1 = first of the printer) that prints this model; stored on the link."""
+    if "Nozzle" not in link.PropertiesList:
+        link.addProperty("App::PropertyInteger", "Nozzle", "FDM", "Nozzle that prints this model (1 = first)")
+    link.Nozzle = number
+
+
+def nozzle(link):
+    """Nozzle number of a model; 1 for models from before the property existed."""
+    return getattr(link, "Nozzle", 1)
+
+
+def plate_links(plate):
+    """Model links on plate that still have their original."""
+    return [o for o in models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]
 
 
 def drop_to_plate(link):

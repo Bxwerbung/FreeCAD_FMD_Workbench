@@ -114,7 +114,10 @@ def _printer_page(index):
 
     def view(i):
         FDMPlate.set_size(printers[i].dimensions.width, printers[i].dimensions.depth)
-        return _nozzle_grid(printers[i], filaments)
+        def save():
+            fdm_models.save_printers(printers)
+            FDMPipeline.notify()  # the models show the nozzle colors
+        return _nozzle_grid(printers[i], filaments, save)
 
     return _selector_page(tr("panel.printer"), [p.name for p in printers], index, view)
 
@@ -237,20 +240,28 @@ def _fields_form(obj, save, positive=(), options=None, units=None):
     return form_widget
 
 
-def _nozzle_grid(printer, filaments):
-    # eine Box je Düse, mit dem Filament, das in ihr geladen ist
+def _nozzle_grid(printer, filaments, save):
+    """Eine Box je Düse mit geladenem Filament und Farbe; jede Änderung geht in die Düse und ruft save()."""
     nozzle_grid = _NozzleGrid()
     for i, nozzle in enumerate(printer.nozzles, start=1):
         box = QtWidgets.QGroupBox(tr("panel.nozzle", i=i, name=nozzle.name))
         box_layout = QtWidgets.QFormLayout(box)
         box_layout.addRow(tr("panel.diameter"), QtWidgets.QLabel(f"{nozzle.diameter} mm"))
-        nozzle_filament = QtWidgets.QComboBox()
+        nozzle_filament = _ComboBox()
         nozzle_filament.addItems([f.name for f in filaments])
         nozzle_filament.setCurrentText(nozzle.loaded_filament)
+        def store_filament(name, n=nozzle):
+            n.loaded_filament = name
+            save()
+        nozzle_filament.currentTextChanged.connect(store_filament)
         box_layout.addRow(tr("panel.filament"), nozzle_filament)
         # derselbe Farbknopf wie in FreeCADs Darstellungs-Dialog
         color_button = Gui.UiLoader().createWidget("Gui::ColorButton")
         color_button.setProperty("color", QtGui.QColor(nozzle.color))
+        def store_color(n=nozzle, button=color_button):
+            n.color = button.property("color").name().upper()
+            save()
+        color_button.changed.connect(lambda store=store_color: store())
         box_layout.addRow(tr("panel.color"), color_button)
         nozzle_grid.add_box(box)
     return nozzle_grid

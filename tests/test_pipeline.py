@@ -67,6 +67,14 @@ try:
     loops = copy.deepcopy(fast)
     loops[1].strength.wall_loops = 3
     assert FDMPipeline.first_changed(fast, loops) == "pattern"  # the inner area depends on it
+    # a nozzle's color is only display, its filament changes the G-code
+    import fdm_models
+    nozzles = (fdm_models.Printer(), fast[1], fast[2])
+    other = copy.deepcopy(nozzles)
+    other[0].nozzles[0].color = "#123456"
+    assert FDMPipeline.first_changed(nozzles, other) is None
+    other[0].nozzles[0].loaded_filament = "X"
+    assert FDMPipeline.first_changed(nozzles, other) == "gcode"
     # stage bar: index of the last computed view (0 model, 1 Bool, 2 sliced, 3 export); listeners hear each change
     heard = []
     FDMPipeline.listeners.append(lambda: heard.append(FDMPipeline.computed_view(plate)))

@@ -381,12 +381,44 @@ def _layer_nodes(name, result, width, offset):
     return nodes
 
 
-def _links():
+def _links(doc=None):
+    """Model links on all plates of doc (default: the active document)."""
     import FreeCAD
     import FDMJob
-    job = FDMJob.get_job(FreeCAD.ActiveDocument) if FreeCAD.ActiveDocument else None
+    job = FDMJob.get_job(doc or FreeCAD.ActiveDocument)
     return [o for p in (FDMJob.plates(job) if job else []) for o in FDMJob.models_folder(p).Group
             if getattr(o, "ViewObject", None) is not None]
+
+
+NOZZLE_MATERIAL = "FDM_NozzleColor"  # node name
+
+
+def color_models(colors):
+    """Show every model link in all open documents in the color of its nozzle; colors: "#RRGGBB" per nozzle, an
+    empty list (or a nozzle the printer does not have) gives the model its own color back.
+    An overriding material in the link's scene graph instead of its ShapeAppearance: that one has no effect on
+    meshes (FreeCAD 26.3), and this way the document does not count as changed."""
+    import FreeCAD
+    import FDMJob
+    for doc in FreeCAD.listDocuments().values():
+        for link in _links(doc):
+            root, number = link.ViewObject.RootNode, FDMJob.nozzle(link)
+            first = root.getChild(0) if root.getNumChildren() else None
+            material = first if first is not None and first.getName().getString() == NOZZLE_MATERIAL else None
+            if not 1 <= number <= len(colors):
+                if material is not None:
+                    root.removeChild(material)
+                continue
+            if material is None:
+                material = coin.SoMaterial()
+                for field in (material.ambientColor, material.specularColor, material.emissiveColor,
+                              material.shininess, material.transparency):
+                    field.setIgnored(True)  # only the color: the cut view makes the models see-through
+                material.setOverride(True)
+                material.setName(NOZZLE_MATERIAL)
+                root.insertChild(material, 0)
+            value = colors[number - 1]
+            material.diffuseColor = tuple(int(value[k:k + 2], 16) / 255 for k in (1, 3, 5))
 
 
 def _set_models(name):

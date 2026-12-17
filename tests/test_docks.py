@@ -65,4 +65,31 @@ wheel(box)
 assert box.value() == before, (before, box.value())  # not focused: the panel scrolls instead
 assert box.focusPolicy() == QtCore.Qt.StrongFocus
 
+# nozzle boxes: filament and color go into printer.json (here a temporary copy)
+import os
+import tempfile
+
+
+class ColorButton(QtWidgets.QPushButton):  # stands in for Gui::ColorButton, which needs the FreeCAD GUI
+    changed = QtCore.Signal()
+
+
+printer = fdm_models.Printer(nozzles=[fdm_models.Nozzle(loaded_filament="A"), fdm_models.Nozzle(loaded_filament="B")])
+filaments = [fdm_models.Filament(name=n) for n in "ABC"]
+FDMPanel.Gui = SimpleNamespace(UiLoader=lambda: SimpleNamespace(createWidget=lambda _: ColorButton()))
+try:
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "printer.json")
+        grid = FDMPanel._nozzle_grid(printer, filaments, lambda: fdm_models.save_printers([printer], path))
+        assert not os.path.exists(path)  # building the boxes changes nothing
+        boxes, buttons = grid.findChildren(QtWidgets.QComboBox), grid.findChildren(ColorButton)
+        assert [b.currentText() for b in boxes] == ["A", "B"]
+        boxes[1].setCurrentText("C")
+        buttons[0].setProperty("color", QtGui.QColor("#12abef"))
+        buttons[0].changed.emit()
+        nozzles = fdm_models.load_printers(path)[0].nozzles
+        assert [(n.loaded_filament, n.color) for n in nozzles] == [("A", "#12ABEF"), ("C", "#00FF00")], nozzles
+finally:
+    FDMPanel.Gui = gui
+
 print("test_docks: ok")

@@ -17,7 +17,7 @@ results = {}  # plate.Name -> {stage: result}; gcode: text, the others: list of 
 _used = {}    # plate.Name -> settings the cached results were made with
 voxel = True  # skins and overhangs on the voxel raster (fast) or exact (FDMSlicer.cut_analyse); set by the toolbar
 _used_voxel = {}  # plate.Name -> voxel the cached results were made with
-listeners = []  # callables run after the cache changed (toolbar stage bar)
+listeners = []  # callables run after the cache changed (toolbar stage bar, model colors)
 _edit_used = {}  # plate.Name -> region overrides and layer sketches the cached "edit" stage was made with
 _before_edit = {}  # plate.Name -> {"overrides", "walls", "infill", "support"} from before the last override change
 
@@ -166,11 +166,11 @@ def run(plate, upto, settings):
         if stage not in done:
             done[stage] = _RUN[stage](plate, settings, previous)
         previous = done[stage]
-    _notify()
+    notify()
     return previous
 
 
-def _notify():
+def notify():
     for listener in listeners:
         listener()
 
@@ -216,7 +216,7 @@ def invalidate(plate=None, from_stage=None):
             _before_edit.pop(plate.Name, None)
         for stage in STAGES[STAGES.index(from_stage):]:
             done.pop(stage, None)
-    _notify()
+    notify()
 
 
 # plate property -> first stage its change affects (others: all); Group: a folder for layer sketches, the models
