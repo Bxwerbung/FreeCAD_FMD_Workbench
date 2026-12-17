@@ -1,6 +1,6 @@
 # Plan H: Einzelne Flächen einfärben
 
-Status: Schritt 1 (Slicer) umgesetzt, 2 und 3 offen. Stand 2026-12-17. Baut auf Plan G auf (`G_nozzle_per_body.md`).
+Status: Schritte 1 und 2 umgesetzt, 3 offen. Stand 2026-12-17. Baut auf Plan G auf (`G_nozzle_per_body.md`).
 
 ## Umgesetzt
 - **Schritt 1:** `FDMJob.set_face_nozzle` / `face_nozzles` / `nozzles_used`, `FDMSlicer.face_body`, `_face_bodies`,
@@ -9,6 +9,11 @@ Status: Schritt 1 (Slicer) umgesetzt, 2 und 3 offen. Stand 2026-12-17. Baut auf 
     bliebe ein Hohlraum. Flächen derselben Düse werden vorher verbunden. Bleibt von einer Fläche nichts übrig, kommt eine
     Meldung.
   - Die Vorgabe für `FaceDepth` ist fest 0,92 mm (zwei Bahnen von 0,46 mm) und folgt nicht der Linienbreite.
+- **Schritt 2:** Befehl `FDM_ColorFace` (`FDMGui.pick_faces`, `_face_picked`), Klick über `FDMSelection.on_pick`, Anzeige
+  in `FDMPlate._color_faces`. Test mit echten Mausereignissen in `tests/test_color_faces.py` (braucht die Oberfläche).
+  - In einer Baugruppe (`App::Part`) enthält `face` den Pfad zum Einzelteil (`Teil.Face6`).
+  - Die Flächenfarben am Link gehören ganz der Werkbank: Von Hand am Link gesetzte gehen beim Einfärben verloren.
+    Am Original bleibt alles, wie es ist.
 - **Fehler aus Plan G behoben:** Bei überlappenden Körpern mit Kanten genau aufeinander blieb in einzelnen Schichten die
   Fläche doppelt, sie wäre zweimal gedruckt worden (`_boxes_meet`, `CUT_OVER`).
 

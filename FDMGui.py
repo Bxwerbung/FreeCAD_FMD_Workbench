@@ -197,6 +197,16 @@ def selected_models():
     return links
 
 
+def _tick(name, on):
+    """Set the tick of a checkable command without running it."""
+    command = Gui.Command.get(name)
+    for action in command.getAction() if command else []:
+        if action.isChecked() != on:
+            action.blockSignals(True)  # setChecked would otherwise run Activated
+            action.setChecked(on)
+            action.blockSignals(False)
+
+
 class FDMAutoDropCommand:
     """Checkbox in the context menu: auto-drop for the selected models; ticked when all of them have it."""
 
@@ -206,13 +216,7 @@ class FDMAutoDropCommand:
     def IsActive(self):
         # FreeCAD polls this, also before showing a menu: keep the tick in step with the selection
         models = selected_models()
-        on = bool(models) and all(getattr(m, "AutoDrop", False) for m in models)
-        command = Gui.Command.get("FDM_AutoDrop")
-        for action in command.getAction() if command else []:
-            if action.isChecked() != on:
-                action.blockSignals(True)  # setChecked would otherwise run Activated
-                action.setChecked(on)
-                action.blockSignals(False)
+        _tick("FDM_AutoDrop", bool(models) and all(getattr(m, "AutoDrop", False) for m in models))
         return bool(models)
 
     def Activated(self, checked):
@@ -222,18 +226,18 @@ class FDMAutoDropCommand:
         FreeCAD.ActiveDocument.recompute()
 
 
-def nozzle_menu(models):
-    """Menu with every nozzle of the chosen printer (color, filament); choosing one assigns it to models."""
+def nozzle_menu(used, choose):
+    """Menu with every nozzle of the chosen printer (color, filament); calls choose(number). used: set of the numbers
+    in use now."""
     from PySide import QtGui, QtWidgets
     menu = QtWidgets.QMenu(Gui.getMainWindow())
-    used = {FDMJob.nozzle(m) for m in models}
     for i, nozzle in enumerate(_printer().nozzles, start=1):
         pixmap = QtGui.QPixmap(16, 16)
         pixmap.fill(QtGui.QColor(nozzle.color))
         action = menu.addAction(QtGui.QIcon(pixmap), tr("nozzle.entry", i=i, filament=nozzle.loaded_filament))
         if used == {i}:
-            menu.setDefaultAction(action)  # bold: the nozzle the models have now
-        action.triggered.connect(lambda _=False, n=i: [FDMJob.set_nozzle(m, n) for m in models])
+            menu.setDefaultAction(action)  # bold: the nozzle used now
+        action.triggered.connect(lambda _=False, n=i: choose(n))
     return menu
 
 
@@ -248,7 +252,69 @@ class FDMNozzleCommand:
 
     def Activated(self):
         from PySide import QtGui
-        nozzle_menu(selected_models()).exec(QtGui.QCursor.pos())
+        models = selected_models()
+        nozzle_menu({FDMJob.nozzle(m) for m in models},
+                    lambda n: [FDMJob.set_nozzle(m, n) for m in models]).exec(QtGui.QCursor.pos())
+
+
+class FDMColorFaceCommand:
+    """Switch: while on, clicking a face of a model opens the menu with the nozzle that prints it (Plan H)."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.colorface.menu"), "ToolTip": tr("cmd.colorface.tooltip"), "Checkable": False}
+
+    def IsActive(self):
+        # the other views show layers, no faces to click
+        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None and setting("View") == "model"
+
+    def Activated(self, checked):
+        pick_faces(bool(checked))
+
+
+_escape = None  # event filter that ends picking faces
+
+
+def pick_faces(on):
+    """Start or end picking faces to color; Esc ends it too."""
+    import FDMSelection
+    from PySide import QtCore, QtWidgets
+    global _escape
+    app = QtWidgets.QApplication.instance()
+    if on and _escape is None:
+        class Escape(QtCore.QObject):
+            def eventFilter(self, _, event):
+                if event.type() == QtCore.QEvent.KeyPress and event.key() == QtCore.Qt.Key_Escape \
+                        and app.activePopupWidget() is None:  # else Esc only closes the menu
+                    QtCore.QTimer.singleShot(0, lambda: pick_faces(False))
+                return False
+
+        _escape = Escape()
+        app.installEventFilter(_escape)
+        Gui.Selection.clearSelection()
+    elif not on and _escape is not None:
+        app.removeEventFilter(_escape)
+        _escape = None
+    FDMSelection.on_pick = _face_picked if on else None
+    _tick("FDM_ColorFace", on)
+
+
+def _face_picked(link, sub, point):
+    """Ask for the nozzle of the face just clicked; it stays highlighted until the menu closes."""
+    from PySide import QtGui
+    if hasattr(link.LinkedObject, "Mesh"):
+        FreeCAD.Console.PrintWarning("FDM: " + tr("msg.mesh_faces", model=link.Label) + "\n")
+    found = FDMJob.picked_face(link, sub, point)
+    if found is not None:
+        face, on_face = found
+        now = next((f["nozzle"] for f in FDMJob.face_nozzles(link) if f["face"] == face), None)
+        menu = nozzle_menu({now}, lambda n: FDMJob.set_face_nozzle(link, face, n, on_face))
+        like_model = QtGui.QAction(tr("nozzle.like_model"), menu)
+        like_model.triggered.connect(lambda: FDMJob.set_face_nozzle(link, face, None))
+        menu.insertAction(menu.actions()[0], like_model)
+        if now is None:
+            menu.setDefaultAction(like_model)
+        menu.exec(QtGui.QCursor.pos())
+    Gui.Selection.clearSelection()
 
 
 def _nozzle_problem(plate, printer):
@@ -345,6 +411,7 @@ def install_model_colors():
 def uninstall_model_colors():
     import FDMPipeline
     import FDMPlate
+    pick_faces(False)
     global _color_observer
     if _color_observer is not None:
         FreeCAD.removeDocumentObserver(_color_observer)
@@ -601,6 +668,8 @@ def show_stage_view():
     import FDMSliders
     FDMRegions.hide()
     FDMPaths.hide()
+    if name != "model":
+        pick_faces(False)
     if name == "model" or job is None:
         FDMPlate.show_view("model")
         FDMSliders.hide()
@@ -779,6 +848,7 @@ Gui.addCommand("FDM_ImportModel", FDMImportModelCommand())
 Gui.addCommand("FDM_Move", FDMMoveCommand())
 Gui.addCommand("FDM_Center", FDMCenterCommand())
 Gui.addCommand("FDM_Nozzle", FDMNozzleCommand())
+Gui.addCommand("FDM_ColorFace", FDMColorFaceCommand())
 Gui.addCommand("FDM_Slice", FDMSliceCommand())
 Gui.addCommand("FDM_NextStage", FDMNextStageCommand())
 Gui.addCommand("FDM_ExportGcode", FDMExportGcodeCommand())
@@ -797,6 +867,7 @@ COMMAND_KEYS = {
     "FDM_Move": "cmd.move",
     "FDM_Center": "cmd.center",
     "FDM_Nozzle": "cmd.nozzle",
+    "FDM_ColorFace": "cmd.colorface",
     "FDM_Slice": "cmd.slice",
     "FDM_NextStage": "cmd.nextstage",
     "FDM_ExportGcode": "cmd.gcode",

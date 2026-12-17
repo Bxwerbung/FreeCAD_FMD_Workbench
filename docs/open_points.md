@@ -31,7 +31,8 @@ Vor dem ersten echten Einsatz:
 
 ## Plan H (`docs/plans/H_color_faces.md`)
 
-Einzelne Flächen einfärben. Der Slicer kann es, Befehl, Anzeige und Wiederfinden nach Änderungen fehlen noch.
+Einzelne Flächen einfärben. Geht mit „Fläche einfärben“. Es fehlt Schritt 3: Nach einer Änderung am Original kann
+die Farbe auf einer falschen Fläche sitzen, weil FreeCAD die Flächen neu nummeriert.
 
 ## Bool-Ansicht
 

@@ -33,17 +33,25 @@ def whole_object(doc, obj_name, sub):
     return None
 
 
+on_pick = None  # while set (FDMGui.pick_faces): called with (link, sub, point) instead of selecting the whole model
+
+
 class _Observer:
     """Replaces sub-element picks on model links with the whole link while the workbench is active."""
 
     def addSelection(self, doc_name, obj_name, sub, pnt):
         import FreeCAD
+        from PySide import QtCore
         doc = FreeCAD.getDocument(doc_name)
+        if on_pick is not None:
+            link = model_link(doc, obj_name, sub)
+            if link is not None:
+                QtCore.QTimer.singleShot(0, lambda: on_pick and on_pick(link, sub, pnt))
+            return
         target = whole_object(doc, obj_name, sub)
         if target is None:
             return
         # changing the selection inside the callback re-enters the observer; do it right after
-        from PySide import QtCore
         QtCore.QTimer.singleShot(0, lambda: _reselect(doc_name, obj_name, sub, *target))
 
 

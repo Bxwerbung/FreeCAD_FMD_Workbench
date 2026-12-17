@@ -195,7 +195,7 @@ finally:
 # models in the color of their nozzle: one overriding material first in the link's scene graph
 from pivy import coin
 roots = [coin.SoSeparator() for _ in range(2)]
-models = [SimpleNamespace(Nozzle=n, ViewObject=SimpleNamespace(RootNode=r)) for n, r in zip((2, 5), roots)]
+models = [SimpleNamespace(Nozzle=n, LinkedObject=None, ViewObject=SimpleNamespace(RootNode=r, Transparency=0)) for n, r in zip((2, 5), roots)]
 doc = FreeCAD.newDocument("Colors")
 FDMPlate._links = lambda d: models if d is doc else []
 try:

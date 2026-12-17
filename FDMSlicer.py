@@ -429,11 +429,7 @@ PART_GAP = 0.025
 def _face_bodies(link):
     """[(nozzle, face_body, name for messages)] of the faces of a model that another nozzle prints."""
     wanted = [f for f in FDMJob.face_nozzles(link) if f["nozzle"] != FDMJob.nozzle(link)]
-    if not wanted:
-        return []
-    import Part
-    shape = Part.getShape(link)
-    return [(f["nozzle"], face_body(shape.getElement(f["face"]), link.FaceDepth.Value), f"{link.Label} {f['face']}")
+    return [(f["nozzle"], face_body(FDMJob.face_shape(link, f["face"]), link.FaceDepth.Value), f"{link.Label} {f['face']}")
             for f in wanted]
 
 

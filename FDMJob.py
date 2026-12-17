@@ -301,6 +301,27 @@ def set_face_nozzle(link, face, number, point=None):
     link.FaceNozzles = json.dumps(faces)
 
 
+def face_shape(link, face):
+    """Face of a model ("Face6", in an App::Part "Child.Face6") as placed on the plate."""
+    import Part
+    return Part.getShape(link, face, needSubElement=True)
+
+
+def picked_face(link, sub, point):
+    """(name for set_face_nozzle, point on the face) of the face clicked on a model, else None (edge, corner, mesh,
+    tree). sub: the sub-name the selection reports, point: clicked in the 3D view."""
+    import Part
+    path = sub.split(".")
+    if hasattr(link.LinkedObject, "Mesh") or not path[-1].startswith("Face"):
+        return None
+    if link.Name in path:
+        path = path[path.index(link.Name) + 1:]
+    # a single object (also a Body) counts by its own shape: naming a feature in it would miss later features
+    face = path[-1] if link.LinkedObject.isDerivedFrom("Part::Feature") else ".".join(path)
+    nearest = face_shape(link, face).distToShape(Part.Vertex(FreeCAD.Vector(*point)))[1][0][0]  # off it: display mesh
+    return face, link.Placement.inverse().multVec(nearest)
+
+
 def nozzles_used(link):
     """Numbers of all nozzles that print a model: its own and those of its colored faces."""
     return {nozzle(link)} | {f["nozzle"] for f in face_nozzles(link)}

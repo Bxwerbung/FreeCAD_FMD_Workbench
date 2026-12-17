@@ -426,6 +426,16 @@ def _links(doc=None):
 NOZZLE_MATERIAL = "FDM_NozzleColor"  # node name
 
 
+def _color_faces(link, colors):
+    """Show faces of a model in own colors {"Face6": (r, g, b)}, as see-through as the model; the rest without."""
+    vo = link.ViewObject
+    alpha = 1 - vo.Transparency / 100
+    new = {face: (*color[:3], alpha) for face, color in colors.items()}
+    old = vo.getElementColors() if hasattr(link, "FaceNozzles") else {}
+    if {f: [round(c, 2) for c in v] for f, v in old.items()} != {f: [round(c, 2) for c in v] for f, v in new.items()}:
+        vo.setElementColors(new)
+
+
 def color_models(colors):
     """Show every model link in all open documents in the color of its nozzle; colors: "#RRGGBB" per nozzle, an
     empty list (or a nozzle the printer does not have) gives the model its own color back.
@@ -435,6 +445,8 @@ def color_models(colors):
     import FDMJob
     for doc in FreeCAD.listDocuments().values():
         for link in _links(doc):
+            _color_faces(link, {f["face"]: _rgb(colors[f["nozzle"] - 1]) for f in FDMJob.face_nozzles(link)
+                                if 1 <= f["nozzle"] <= len(colors)})
             root, number = link.ViewObject.RootNode, FDMJob.nozzle(link)
             first = root.getChild(0) if root.getNumChildren() else None
             material = first if first is not None and first.getName().getString() == NOZZLE_MATERIAL else None
@@ -463,6 +475,8 @@ def _set_models(name):
         visibility, transparency, selectable = _model_state[link.Name]
         vo.Visibility = visibility and name in ("model", "cut")
         vo.Transparency = max(transparency, MODEL_TRANSPARENCY) if name == "cut" else transparency
+        if hasattr(link, "FaceNozzles"):
+            _color_faces(link, vo.getElementColors())
         if hasattr(vo, "Selectable"):
             vo.Selectable = selectable and name != "cut"
     if name == "model":
