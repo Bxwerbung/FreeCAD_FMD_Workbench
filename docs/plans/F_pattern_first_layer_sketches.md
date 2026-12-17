@@ -58,6 +58,17 @@ eines Bereichs in einen anderen.
 - Gültigkeit „von Schicht / bis Schicht“, damit eine Fläche für viele gleiche Schichten nur einmal gezeichnet wird.
 - Eine Änderung am Sketch verwirft die Ergebnisse ab `edit` (`FDMPipeline._ModelObserver`).
 
+#### Neu slicen nach einer Skizzen-Änderung
+Eine geänderte Skizze macht die Folgeschichten ungültig, sie müssen neu gesliced werden:
+- Die Schichten der Skizze (von–bis) ab Stufe `edit`: Bereiche, Wände, Infill, Wege.
+- Die Schichten **darunter** ab `support`, wenn sich Überhang oder Brücke ändert: Stütze wächst von oben nach unten.
+- G-Code der ganzen Platte, weil er ein Text für alle Schichten ist.
+- Wiederverwendete Schichten (`Layer.same`, `path_infill`): Eine Schicht mit Skizze darf nicht mehr kopiert
+  werden, und Schichten, die sie als Quelle nutzen, müssen neu rechnen.
+- Heute verwirft der Zwischenspeicher immer **alle** Schichten ab einer Stufe. Nur die betroffenen Schichten
+  neu zu rechnen, braucht Ungültig-Markierungen je Schicht in `FDMPipeline` (eigener Schritt, spart Zeit beim Bearbeiten).
+- Im Auto-Modus wird danach sofort neu gerechnet, im manuellen Modus erst mit Slicen / Nächste Stufe.
+
 ### Messungen (FreeCADCmd 26.3, ohne Oberfläche)
 Kontur aus Linien, jede Ecke mit Coincident-Bedingung:
 
