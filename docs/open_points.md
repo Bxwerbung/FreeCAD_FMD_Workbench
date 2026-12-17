@@ -31,7 +31,7 @@ Vor dem ersten echten Einsatz:
 
 ## Plan H (`docs/plans/H_color_faces.md`)
 
-Einzelne Flächen einfärben. Geplant, noch nichts umgesetzt.
+Einzelne Flächen einfärben. Der Slicer kann es, Befehl, Anzeige und Wiederfinden nach Änderungen fehlen noch.
 
 ## Bool-Ansicht
 

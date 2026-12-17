@@ -40,6 +40,7 @@
   "nozzle.entry": "Düse {i}: {filament}",
   "msg.nozzle_missing": "{printer} hat nur {count} Düse(n). Diesen Modellen eine vorhandene Düse zuweisen: {models}",
   "msg.thin_part": "Düse {i}: Teile ab Z {z} mm sind schmaler als eine Wand und werden dort nicht gedruckt.",
+  "msg.thin_face": "Zu schmal zum Einfärben, gedruckt wie das Modell: {faces}",
   "msg.bed_temps": "Die Filamente brauchen verschiedene Betttemperaturen: {filaments}. Gedruckt wird mit {bed} °C, das kühlere Filament kann weich werden.",
   "msg.no_tower": "Kein Platz für den Reinigungsturm ({width} x {depth} mm) auf der Druckplatte. Modelle verschieben oder den Turm im Prozess schmaler machen.",
   "cmd.slice.menu": "Slicen",

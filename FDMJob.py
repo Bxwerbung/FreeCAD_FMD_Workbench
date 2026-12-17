@@ -275,6 +275,37 @@ def nozzle(link):
     return getattr(link, "Nozzle", 1)
 
 
+FACE_DEPTH = 0.92  # mm; how deep a colored face goes into the model at first: two lines of 0.46 mm
+
+
+def face_nozzles(link):
+    """Faces of a model printed by another nozzle (Plan H): list of {"face": "Face6", "nozzle": 2, "point": [x, y, z]},
+    point on the face in the coordinates of link.LinkedObject's shape. Meshes have no faces."""
+    import json
+    if hasattr(link.LinkedObject, "Mesh"):
+        return []
+    return json.loads(getattr(link, "FaceNozzles", "") or "[]")
+
+
+def set_face_nozzle(link, face, number, point=None):
+    """Print face ("Face6") of a model down to link.FaceDepth with nozzle number; None: like the model again."""
+    import json
+    if "FaceNozzles" not in link.PropertiesList:
+        link.addProperty("App::PropertyString", "FaceNozzles", "FDM", "Faces printed by another nozzle (JSON)")
+        link.setEditorMode("FaceNozzles", 2)  # hidden: edited by clicking faces
+        link.addProperty("App::PropertyLength", "FaceDepth", "FDM", "How deep the colored faces go into the model")
+        link.FaceDepth = FACE_DEPTH
+    faces = [f for f in face_nozzles(link) if f["face"] != face]
+    if number is not None:
+        faces.append({"face": face, "nozzle": number, "point": None if point is None else list(point)})
+    link.FaceNozzles = json.dumps(faces)
+
+
+def nozzles_used(link):
+    """Numbers of all nozzles that print a model: its own and those of its colored faces."""
+    return {nozzle(link)} | {f["nozzle"] for f in face_nozzles(link)}
+
+
 def plate_links(plate):
     """Model links on plate that still have their original."""
     return [o for o in models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]

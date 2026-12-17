@@ -254,7 +254,7 @@ class FDMNozzleCommand:
 def _nozzle_problem(plate, printer):
     """Why plate cannot be sliced with the nozzles its models have; None if it can."""
     links = FDMJob.plate_links(plate)
-    missing = [o.Label for o in links if not 1 <= FDMJob.nozzle(o) <= len(printer.nozzles)]
+    missing = [o.Label for o in links if not all(1 <= n <= len(printer.nozzles) for n in FDMJob.nozzles_used(o))]
     if missing:
         return tr("msg.nozzle_missing", models=", ".join(missing), printer=printer.name, count=len(printer.nozzles))
     return None
@@ -278,7 +278,7 @@ BED_TOLERANCE = 10.0  # °C the bed temperatures of the filaments on one plate m
 
 def _bed_warning(plate, filaments):
     """Text when the filaments used on plate want clearly different bed temperatures, else None."""
-    used = [filaments[n - 1] for n in sorted({FDMJob.nozzle(o) for o in FDMJob.plate_links(plate)})]
+    used = [filaments[n - 1] for n in sorted({n for o in FDMJob.plate_links(plate) for n in FDMJob.nozzles_used(o)})]
     beds = {f"{f.name} ({f.firstlayer_headbed_tmp:.0f} °C)": f.firstlayer_headbed_tmp for f in used}
     if not beds or max(beds.values()) - min(beds.values()) <= BED_TOLERANCE:
         return None

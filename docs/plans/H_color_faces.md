@@ -1,6 +1,16 @@
 # Plan H: Einzelne Flächen einfärben
 
-Status: geplant, nichts umgesetzt. Stand 2026-12-17. Baut auf Plan G auf (`G_nozzle_per_body.md`).
+Status: Schritt 1 (Slicer) umgesetzt, 2 und 3 offen. Stand 2026-12-17. Baut auf Plan G auf (`G_nozzle_per_body.md`).
+
+## Umgesetzt
+- **Schritt 1:** `FDMJob.set_face_nozzle` / `face_nozzles` / `nozzles_used`, `FDMSlicer.face_body`, `_face_bodies`,
+  `_face_region`. Tests in `tests/test_faces.py`. Abweichend vom Plan:
+  - Farbstreifen unter 0,5 mm (`FACE_MIN`) bleiben beim Modell. Sonst würden sie abgezogen, aber nicht gedruckt, und es
+    bliebe ein Hohlraum. Flächen derselben Düse werden vorher verbunden. Bleibt von einer Fläche nichts übrig, kommt eine
+    Meldung.
+  - Die Vorgabe für `FaceDepth` ist fest 0,92 mm (zwei Bahnen von 0,46 mm) und folgt nicht der Linienbreite.
+- **Fehler aus Plan G behoben:** Bei überlappenden Körpern mit Kanten genau aufeinander blieb in einzelnen Schichten die
+  Fläche doppelt, sie wäre zweimal gedruckt worden (`_boxes_meet`, `CUT_OVER`).
 
 ## Ziel
 Fläche am Modell anklicken, Düse wählen, fertig. Die Fläche wird bis zu einer einstellbaren Tiefe mit dieser Düse
@@ -25,8 +35,8 @@ Der Slicer kann den Rest schon: Wo sich zwei Körper überlappen, bekommt der sp
 Am Link, angelegt wie `Nozzle`:
 - `FaceNozzles` (JSON, versteckt): Liste aus `{"face": "Face6", "nozzle": 2, "point": [x, y, z]}`. Der Punkt liegt auf
   der Fläche, in Koordinaten des Modells ohne Platzierung.
-- `FaceDepth` (Länge): Tiefe für alle Flächen dieses Modells, im Eigenschaften-Editor änderbar. Vorgabe ist die
-  doppelte Linienbreite, rund 0,84 mm.
+- `FaceDepth` (Länge): Tiefe für alle Flächen dieses Modells, im Eigenschaften-Editor änderbar. Vorgabe ist
+  0,92 mm.
 
 **Geändertes Original:** FreeCAD nummeriert Flächen dann oft neu, aus `Face6` wird `Face8`. Deshalb der Punkt: Liegt er
 nicht mehr auf der genannten Fläche, gilt die Fläche, auf der er jetzt liegt. Gibt es keine, wird die Einfärbung
@@ -80,9 +90,10 @@ Reihenfolge 1 → 2 → 3. Vor Schritt 3 sollte der Befehl nicht ernsthaft benut
 - **Senkrechte Flächen kosten viele Wechsel.** Eine eingefärbte Seitenfläche braucht in jeder ihrer Schichten die zweite Düse,
   also Wechsel, Zeit und Turm über die ganze Höhe. Deck- und Bodenflächen brauchen nur wenige Schichten.
 - **Kanten:** Die Farbe ist an der Nachbarfläche als Streifen in Breite der Tiefe zu sehen.
-- **Oben und unten rundet die Tiefe auf ganze Schichten.** 0,84 mm sind bei 0,2 mm Schichthöhe 4 Schichten. Bei hellem
+- **Oben und unten rundet die Tiefe auf ganze Schichten.** 0,92 mm sind bei 0,2 mm Schichthöhe 5 Schichten. Bei hellem
   Filament auf dunklem kann das durchscheinen, dann `FaceDepth` erhöhen.
-- **Zu schmal:** Ist der Streifen schmaler als eine Wandbahn, greift die vorhandene Warnung (`_warn_thin`).
+- **Zu schmal:** Ist der Streifen breiter als 0,5 mm, aber schmaler als eine Bahn (große Düse), greift die vorhandene
+  Warnung (`_warn_thin`).
 - **Enge Innenrundungen:** Außen trägt die Fläche 0,1 mm auf. Bei Radien unter 0,1 mm überschneidet sich das Netz.
   Dünne Wände unter der Tiefe werden ganz durchgefärbt.
 - **Rechenzeit:** Jeder Farbkörper wird einzeln geschnitten. Bei vielen Flächen messen.

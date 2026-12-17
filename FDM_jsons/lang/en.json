@@ -40,6 +40,7 @@
   "nozzle.entry": "Nozzle {i}: {filament}",
   "msg.nozzle_missing": "{printer} only has {count} nozzle(s). Assign an existing nozzle to these models: {models}",
   "msg.thin_part": "Nozzle {i}: from Z {z} mm on, parts are narrower than a wall and are not printed there.",
+  "msg.thin_face": "Too narrow to color, printed like the model: {faces}",
   "msg.bed_temps": "The filaments need different bed temperatures: {filaments}. The print uses {bed} °C, the cooler filament may get soft.",
   "msg.no_tower": "No room for the prime tower ({width} x {depth} mm) on the plate. Move the models or make the tower narrower in the process.",
   "cmd.slice.menu": "Slice",
