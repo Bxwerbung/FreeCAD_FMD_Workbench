@@ -2,6 +2,8 @@
 
 Status: Schritte 1 und 2 umgesetzt, 3 bis 5 offen. Stand 2026-12-17.
 
+**Schritt 4 ist durchgeplant**, die Fragen zum Wechselbefehl sind geklärt (siehe „Wechselablauf des Creator 5 Pro“).
+
 ## Umgesetzt
 - **Schritt 1:** Filament und Farbe im Panel schreiben in `printer.json`. Die Filamente aller Düsen reicht
   `_slice_settings` erst ab Schritt 4 weiter, vorher braucht sie niemand.
@@ -77,33 +79,84 @@ Fertig, wenn zwei aneinanderliegende Würfel je geschlossene Wände haben, an de
 Platten mit einer Düse dieselben Wege liefern wie vorher.
 
 ### 4. G-Code mit Düsenwechsel
-- Je Schicht die Wege nach Düse bündeln. Die zuletzt benutzte Düse beginnt, das spart je Schicht einen Wechsel.
-- Filamentdurchmesser, Volumenstrom und Rückzug je Düse in `_Writer`.
-- Neues Druckerfeld `toolchange_gcode` mit den Platzhaltern `{tool}` und `{nozzle}`, bearbeitbar im Einstellungsfenster.
-- Start-Code: nur die benutzten Düsen heizen und spülen. Das fest eingetragene `T0` wird durch die erste benutzte Düse
-  ersetzt. Eine Düse nach ihrem letzten Einsatz abschalten.
-- Betttemperatur: die höchste der benutzten Filamente, mit Warnung, wenn sie sich unterscheiden.
-- Reinigungsturm nach `enable_prime_tower` / `prime_tower_width`: entsteht in der Stufe `paths`, damit die
-  Sliced-Ansicht ihn zeigt. Er wächst in jeder Schicht bis zum letzten Wechsel mit, sonst stünde er in der Luft. Platz
-  neben den Modellen suchen, bei Platzmangel melden.
+Grundlage ist die Referenzdatei unten („Wechselablauf des Creator 5 Pro“).
 
-Fertig, wenn ein Test die Folge der `T`-Befehle, die Temperaturen und den Fluss je Düse prüft und der G-Code für eine
-Düse gleich bleibt wie vorher.
+**4a. Reihenfolge und Wechsel** (`FDMGcode`)
+- Neue Funktion `tool_order(layers)`: je Schicht die benutzten Düsen, beginnend mit der zuletzt benutzten. Bei zwei
+  Farben ergibt das einen Wechsel je Schicht. Turm und G-Code nutzen dieselbe Funktion.
+- `_Writer` bekommt die Filamente aller Düsen und merkt sich je Düse, wie weit ihr Filament zurückgezogen ist.
+- Wechsel: 2 mm zurückziehen, Z um 0,4 mm anheben, alte Düse absenken, `Tn`, `M109 S… Tn`, zum Turm, Filament
+  wieder vorschieben, spülen. Erst danach das Modell.
+- **`Tn` steht allein in der Zeile, ohne Kommentar und Leerzeichen.** Die Firmware erkennt nur die genaue Zeile.
+- Jede Temperaturzeile nennt ihre Düse (`M104 S210 T0`). Ohne `T` heizt die Firmware womöglich die falsche.
+- Start-Code: Platzhalter `{tool}` statt des festen `T0`, für die erste benutzte Düse. Die anderen Düsen spülen beim
+  ersten Einsatz am Turm. Betttemperatur ist die höchste der benutzten Filamente, mit Warnung bei Unterschieden.
+- Ein eigenes Feld `toolchange_gcode` entfällt: Das Profil von Flashforge hat dort auch nichts stehen.
+
+**4b. Temperatur wartender Düsen**
+- Wartende Düse 100 °C kälter, 20 s vor ihrem Einsatz wieder heizen (Werte aus dem Flashforge-Profil).
+- `_Writer` zählt dafür die geschätzte Druckzeit mit (Weg durch Geschwindigkeit, 7 s je Wechsel). Die Heizbefehle werden
+  am Ende an der passenden Stelle eingefügt. Ist die Pause zu kurz, bleibt die Düse heiß.
+- Nach ihrem letzten Einsatz wird eine Düse ganz abgeschaltet.
+
+**4c. Reinigungsturm** (`FDMSlicer`, Stufe `paths`, damit die Sliced-Ansicht ihn zeigt)
+- Je Wechsel 30 mm³ spülen. Bei 35 mm Breite und 0,2 mm Schicht sind das rund 4,3 mm Tiefe je Wechsel.
+- Die Grundfläche richtet sich nach der Schicht mit den meisten Wechseln. Der Turm wächst in jeder Schicht bis zum letzten
+  Wechsel mit. Schichten mit weniger Wechseln füllen den Rest als Gitter.
+- Rand um die erste Schicht, damit er hält. Platz suchen: hinten anfangen, Abstand zu Modellen, Stützen und Brim halten.
+  Passt er nirgends, bricht Slicen mit Meldung ab.
+- Breite und Ein/Aus kommen aus `prime_tower_width` / `enable_prime_tower`. Unsere Prozesse stehen auf 60 mm, Flashforge
+  nimmt 35 mm.
+
+**4d. Dateikopf und Freigabe**
+- Kopf wie in der Referenz: Schichtzahl, Filamentliste (`; filament: 1,2`), je Düse Art, Farbe und Verbrauch. Ob die
+  Firmware ihn braucht, ist unbekannt. Er schadet nicht und kann der Anzeige am Drucker helfen.
+- Die Exportsperre fällt erst, wenn 4a bis 4c fertig und getestet sind.
+
+Fertig, wenn ein Test diese Punkte prüft:
+- Folge der `T`-Zeilen und ihre genaue Schreibweise
+- jede Düse hat vor dem Drucken ihre Temperatur, keine Temperaturzeile ohne `T`
+- Fluss je Filament, Rückzug je Düse ausgeglichen
+- Turm in jeder Schicht bis zum letzten Wechsel, ohne Überschneidung mit Modellen
+- mit einer Düse bleiben die Druckwege gleich wie vorher
 
 ### 5. Ansicht nach Düse
 - Umschalter „Farbe: Wegart / Düse“ für Sliced und G-Code, dazu die Wandbänder der Boolisch-Ansicht in Düsenfarbe.
 - `read_gcode` liest dafür die `T`-Befehle mit.
 
-## Vor Schritt 4 klären
-Diese Punkte nicht raten, ein falscher Wechselbefehl kann den Drucker beschädigen. Grundlage ist eine in OrcaSlicer
-geslicte **zweifarbige Datei** für den Creator 5 Pro:
-1. Reicht `T1` oder gehört mehr dazu (Z anheben, Parkposition, Wartebefehl)?
-2. Welche Temperatur hat eine wartende Düse und wann wird vorgeheizt?
-3. Gleicht die Firmware die Versätze zwischen den Köpfen selbst aus?
-4. Welche Plattenbereiche sind beim Wechsel gesperrt?
-5. Braucht der Drucker einen Kopf mit der Liste der benutzten Düsen?
+## Wechselablauf des Creator 5 Pro
+Quelle: zwei Würfel (PLA auf `T0`, PETG auf `T1`), am 2026-12-17 mit Flashforges eigenem Slicer (Flash Studio 1.7.23,
+Profil „Flashforge Creator 5 Pro 0.4 nozzle“) über die Kommandozeile gesliced. Gekürzter Wechsel:
 
-Die Schritte 1 bis 3 hängen nicht davon ab.
+```
+; Nozzle change start ... end        Rest der alten Düse auf den Turm
+G1 E-2 F1800                         2 mm zurückziehen, danach abwischen und Z anheben
+M104 S105 T0                         alte Düse 100 °C kälter
+T1                                   Wechsel, allein in der Zeile
+M109 S235 T1                         warten, bis die neue Düse heiß ist
+G1 X170.962 Y237.771 Z1.05           zum Turm
+G1 E2 F1800                          wieder vorschieben
+; CP TOOLCHANGE WIPE                 auf dem Turm spülen
+```
+
+| Frage | Antwort | Beleg |
+|---|---|---|
+| Reicht `T1`? | Ja. Der Slicer fährt weder zur Parkposition, noch gibt er Wartebefehle dafür aus | Referenzdatei, `change_filament_gcode` ist leer |
+| Temperatur wartender Düsen | −100 °C, 20 s vorher heizen | Referenzdatei, Profil |
+| Versatz zwischen den Köpfen | macht die Firmware, im Profil steht 0 | Profil; laut [creator5-toolchange](https://github.com/Monstrofil/creator5-toolchange) bei jedem Greifen |
+| Gesperrte Plattenbereiche | keine eingetragen, die Halter liegen rechts neben der Platte | Profil (`bed_exclude_area`) |
+| Betttemperatur | die höchste, hier 85 °C | Profil (`by_highest_temp`), Referenzdatei |
+| Dateikopf nötig? | unbekannt | wird mitgeschrieben |
+
+Das Projekt creator5-toolchange beschreibt die Originalfirmware aus einer Analyse, nicht aus Herstellerangaben. Von dort
+stammt auch, dass nur eine `T`-Zeile ohne Zusatz erkannt wird. Die Referenzdatei schreibt sie genau so.
+Das dort beschriebene `T1 ; ff-toolchange` gilt **nur für umgebaute Drucker**, nicht verwenden.
+
+Vorsicht bei den `E`-Werten der Referenzdatei: Beim Zusammenbauen der Profile fehlte der Filamentdurchmesser (2,85 statt
+1,75 mm). Ablauf und Temperaturen sind davon nicht betroffen.
+
+Noch offen: Unsere Filamente kennen nur die Temperatur der ersten Schicht. Flashforge druckt PLA danach 5 °C heißer.
+Das ist ein eigener, kleiner Schritt und für den Wechsel nicht nötig.
 
 ## Risiken
 - **Berührende Körper:** Konturen aus zwei Netzen liegen nie exakt aufeinander. Kleine Spalte oder Überlappungen dürfen
@@ -111,7 +164,10 @@ Die Schritte 1 bis 3 hängen nicht davon ab.
 - **Dünne Farbteile:** Ein Körper schmaler als zwei Linienbreiten bekommt womöglich keine Wand und verschwindet. Mindestens
   eine Warnung ausgeben.
 - **Rechenzeit:** Innenfläche und Wände rechnen je Düse. Vor und nach Schritt 3 am Benchy messen.
-- **Hinzufügen zentriert:** `add_model` setzt jeden Körper in die Plattenmitte. Zusammengehörige Teile verlieren dadurch ihre
+- **Falscher Druckstart:** Laut derselben Analyse stellt die App am Drucker vor dem Druck den Z-Versatz ein. Dateien deshalb
+  immer am Display oder über Flashforges Software starten.
+- **PLA und PETG zusammen:** Das Bett richtet sich nach dem heißeren Filament. PLA kann dann weich werden, daher die Warnung.
+- **Hinzufügen zentriert (erledigt):** `add_model` setzt jeden Körper in die Plattenmitte. Zusammengehörige Teile verlieren dadurch ihre
   Lage zueinander. Für mehrere zugleich gewählte Körper muss die gemeinsame Box zentriert werden (Teil von Schritt 2).
 
 ## Tests
@@ -120,7 +176,9 @@ Wie bisher Dateien unter `tests/`, Start mit `freecadcmd.exe`:
 - `test_job.py`: `Nozzle` anlegen, alte Datei ohne die Eigenschaft, gemeinsames Zentrieren
 - `test_nozzles.py` (neu): zwei Würfel nebeneinander, übereinander und überlappend
 - `test_gcode.py`: Düsenwechsel, dazu der Vergleich „eine Düse = wie vorher“
-- zum Schluss ein kleiner zweifarbiger Würfel am Drucker, beaufsichtigt
+- unser G-Code neben der Referenzdatei: gleiche Reihenfolge der Befehle beim Wechsel
+- erster Druck beaufsichtigt, Hand am Stopp: zwei kleine Würfel, zweimal dasselbe PLA in verschiedenen Farben. Erst danach
+  verschiedene Materialien
 
 ## Reihenfolge
 1 → 2 → 3 → 4 → 5. Nach jedem Schritt bleibt die Werkbank benutzbar. Bis Schritt 4 fertig ist, muss der

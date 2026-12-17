@@ -19,8 +19,8 @@ getestet ist der Ablauf an einem Würfel.
 
 ## Plan G (`docs/plans/G_nozzle_per_body.md`)
 
-Düse und Farbe je Körper, G-Code mit Düsenwechsel. Schritte 1 und 2 sind fertig, 3 bis 5 offen. Vor Schritt 4 wird eine
-zweifarbige OrcaSlicer-Datei für den Creator 5 Pro gebraucht.
+Düse und Farbe je Körper, G-Code mit Düsenwechsel. Schritte 1 und 2 sind fertig, 3 bis 5 offen. Der Wechselablauf
+des Creator 5 Pro ist geklärt und steht im Plan. Nächster Schritt: Slicer nach Düse trennen.
 
 ## Bool-Ansicht
 
