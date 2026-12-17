@@ -21,6 +21,10 @@ RASTER_MEMORY = 200_000_000  # bytes; voxel rasters of all layers are kept when 
 RESOLUTION = 0.0125  # mm; contours are simplified to this deviation (OrcaSlicer's "resolution" default)
 
 
+class SliceError(Exception):
+    """Slicing is not possible; the message is for the user."""
+
+
 @dataclass
 class Layer:
     z: float           # top of the layer, where the nozzle prints
@@ -45,6 +49,14 @@ class Layer:
     wall_counts: dict = field(default_factory=dict)  # island index in outline() -> own wall count (edit stage)
     no_wall: object = None  # part of the wall band that gets no walls (edit stage, set_no_wall)
     empty: object = None  # part of inner left unprinted by hand (edit stage); kept so it can be clicked again
+    nozzle: int = 1  # first nozzle used on the plate: prints everything that is in none of the parts
+    # nozzle -> Layer with the wires and rings of its models; only when the plate uses several nozzles. wires and
+    # rings above are then the outline of all of them together: skins, overhangs and support do not see the colors,
+    # inner area and walls are made per part. Shared by the stage copies, never changed after slice_plate.
+    parts: dict = field(default_factory=dict)
+    tools: list = field(default_factory=list)  # nozzles in print order (FDMTower); empty: only self.nozzle
+    tower: list = field(default_factory=list)  # (wire, nozzle, purge after a change?) of the prime tower (FDMTower)
+    thin: list = field(default_factory=list)  # nozzles whose part here is too narrow for a wall (make_walls)
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -164,7 +176,7 @@ def outline(layers, i):
     contours (layer.same) shifts its source's outline up instead. After the pattern stage it is layer.wall,
     which the stage copies share, so it is made once per slicing."""
     layer = layers[i]
-    if layer.wall is not None:
+    if layer.wall is not None and not layer.parts:  # with parts layer.wall has a face per color, see islands
         return layer.wall.get()
     if layer.outline is None:
         source = layers[layer.same] if layer.same is not None else None
@@ -173,6 +185,20 @@ def outline(layers, i):
         else:
             layer.outline = region(layer.wires)
     return layer.outline
+
+
+def islands(layers, i):
+    """Faces a wall count belongs to, numbered as in Layer.wall_counts: the islands of outline(), with several
+    nozzles those of every part on its own."""
+    layer = layers[i]
+    return (layer.wall.get() if layer.parts and layer.wall is not None else outline(layers, i)).Faces
+
+
+def _joined(shapes):
+    """The faces of several regions as one region, without uniting them; None when empty."""
+    import Part
+    faces = [f for shape in shapes if shape is not None for f in shape.Faces]
+    return Part.Compound(faces) if faces else None
 
 
 MIN_FACE_AREA = 0.01  # mm²; far below one line width squared, nothing printable is lost
@@ -222,6 +248,11 @@ def make_inner(layer, wall_loops, line_width):
     boundaries in one Area) cost ~10 s on the Benchy plus its triangles; the cut view draws the band
     from the contours and the rim of layer.inner (FDMPlate._cut_layer)."""
     layer.wall = None
+    if layer.parts:
+        made = [make_inner(Layer(p.z, p.height, p.wires, p.rings), wall_loops, line_width) for p in layer.parts.values()]
+        layer.inner = _joined(m.inner for m in made)
+        layer.wall = _Lazy(lambda: _joined(m.wall.get() for m in made if m.wall is not None))
+        return layer
     if not layer.wires or wall_loops < 1:
         layer.inner = region(layer.wires)
         layer.wall = _Lazy(lambda inner=layer.inner: inner) if layer.wires else None
@@ -238,6 +269,14 @@ def make_inner(layer, wall_loops, line_width):
 def make_walls(layer, wall_loops, line_width, inner=True):
     """Fill layer.walls with wall_loops inward loops at line_width and (inner) layer.inner with the rest.
     The first loop runs half a line width inside the contour, so the printed line ends on the contour."""
+    if layer.parts:
+        made = {n: make_walls(Layer(p.z, p.height, p.wires, p.rings), wall_loops, line_width, inner)
+                for n, p in layer.parts.items()}
+        layer.walls = _merge_loops(m.walls for m in made.values())
+        layer.thin = [n for n, m in made.items() if wall_loops > 0 and not m.walls]
+        if inner:
+            layer.inner = _joined(m.inner for m in made.values())
+        return layer
     if not layer.wires or wall_loops < 1:
         layer.walls = []
         if inner:
@@ -269,6 +308,16 @@ def make_walls(layer, wall_loops, line_width, inner=True):
     return layer
 
 
+def _merge_loops(parts):
+    """Wall loops of separate pieces as one list: loop k holds the loops k of all pieces."""
+    walls = []
+    for part in parts:
+        walls += [[] for _ in range(len(part) - len(walls))]
+        for k, loop in enumerate(part):
+            walls[k] += loop
+    return walls
+
+
 class _Progress:
     """FreeCAD's own progress bar (status bar in the GUI, console in freecadcmd) for one stage."""
 
@@ -293,12 +342,14 @@ def _none():
 
 def slice_plate(plate, quality, tick=_none):
     """All layers of the models on plate; quality is the process's Quality section (layer heights)."""
-    links = [o for o in FDMJob.models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]
+    links = FDMJob.plate_links(plate)
     if not links:
         return []
+    nozzles = [FDMJob.nozzle(link) for link in links]
+    bodies = [world_mesh(link) for link in links]
     mesh = Mesh.Mesh()
-    for link in links:
-        mesh.addMesh(world_mesh(link))
+    for body in bodies:
+        mesh.addMesh(body)
     first = quality.initial_layer_print_height
     layers = []
     tops = layer_tops(mesh.BoundBox.ZMax, quality.layer_height, first)
@@ -306,12 +357,92 @@ def slice_plate(plate, quality, tick=_none):
     # cut in the middle of each layer: never exactly on a flat top or bottom face;
     # one crossSections call for all planes (Benchy: 1 s instead of 18 s for 240 single calls)
     mids = [top - height / 2 for top, height in zip(tops, heights)]
-    cuts = mesh.crossSections([((0, 0, z), (0, 0, 1)) for z in mids], 1e-6, True)
+    planes = [((0, 0, z), (0, 0, 1)) for z in mids]
+    if len(set(nozzles)) > 1:
+        cuts = [body.crossSections(planes, 1e-6, True) for body in bodies]
+        for i, (top, height, z) in enumerate(zip(tops, heights, mids)):
+            tick()
+            layers.append(_layer_of_parts(top, height, min(nozzles), [
+                (n, contours(body, z, cut[i])[0]) for n, body, cut in zip(nozzles, bodies, cuts)]))
+        return layers
+    cuts = mesh.crossSections(planes, 1e-6, True)
     for top, height, z, cut in zip(tops, heights, mids, cuts):
         tick()
         wires, rings = contours(mesh, z, cut)
-        layers.append(Layer(top, height, wires, rings))
+        layers.append(Layer(top, height, wires, rings, nozzle=nozzles[0]))
     return layers
+
+
+# mm; parts of different nozzles closer than twice this count as touching: two bodies sharing a curved face are
+# tessellated and simplified on their own, so their contours differ by up to 2 * (MESH_DEFLECTION + RESOLUTION)
+PART_GAP = 0.025
+
+
+def _layer_of_parts(top, height, nozzle, bodies):
+    """Layer of a plate with several nozzles; bodies: [(nozzle, contour wires)] in the order of the models folder.
+    Where bodies of different nozzles overlap, the later one gets the area."""
+    z = top - height / 2
+    regions = {}
+    for n, wires in bodies:
+        face = region(wires)
+        if face is None:
+            continue
+        for other in [m for m in regions if m != n]:
+            if regions[other] is not None and regions[other].BoundBox.intersect(face.BoundBox):
+                regions[other] = boolean(regions[other], face, AREA_DIFFERENCE)
+        regions[n] = boolean(regions.get(n), face, AREA_UNION)
+    layer = Layer(top, height, nozzle=nozzle)
+    for n in sorted(regions):
+        if regions[n] is not None:
+            layer.parts[n] = Layer(top, height, *_contours_of(regions[n], z), nozzle=n)
+    if len(layer.parts) == 1:
+        part = next(iter(layer.parts.values()))
+        layer.wires, layer.rings = part.wires, part.rings
+    elif layer.parts:
+        # closing (grow, shrink back) joins touching parts, else the gap between them would count as a side
+        # of the model and get skins and overhangs
+        grown = _grown(_joined(regions.values()), PART_GAP, clean=False)
+        layer.wires, layer.rings = _contours_of(_grown(grown, -PART_GAP), z)
+    return layer
+
+
+def _contours_of(shape, z):
+    """(wires, rings) of a region like contours() makes them: simplified polygons exactly at height z."""
+    import numpy as np
+    import Part
+    wires, rings = [], []
+    for wire in shape.Wires:
+        points = wire.discretize(Deflection=RESOLUTION / 2)
+        if points[0].distanceToPoint(points[-1]) < 1e-6:
+            points.pop()
+        ring = simplify_ring(np.array([(p.x, p.y) for p in points]))
+        if len(ring) < 3:
+            continue
+        flat = [FreeCAD.Vector(x, y, z) for x, y in ring]
+        wires.append(Part.makePolygon(flat + flat[:1]))
+        rings.append(ring)
+    return wires, rings
+
+
+def nozzle_of(layer, wire, kind):
+    """Nozzle that prints a path of layer: that of the part it runs in; support, skirt and brim (and anything
+    outside the parts) get the first nozzle of the plate.
+    shortcut: decided by the middle of the longest edge; infill only reaches into other parts with its ends."""
+    import numpy as np
+    if not layer.parts or kind in ("support", "skirt", "brim"):
+        return layer.nozzle
+    edge = max(wire.Edges, key=lambda e: e.Length)
+    p = edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2)
+    for n, part in layer.parts.items():
+        crossings = 0
+        for a in part.rings:  # even-odd: holes are rings of their own
+            b = np.roll(a, -1, axis=0)
+            over = (a[:, 1] > p.y) != (b[:, 1] > p.y)
+            a, b = a[over], b[over]
+            crossings += int((a[:, 0] + (p.y - a[:, 1]) / (b[:, 1] - a[:, 1]) * (b[:, 0] - a[:, 0]) > p.x).sum())
+        if crossings % 2:
+            return n
+    return layer.nozzle
 
 
 def slice_process(plate, process, voxel=True):
@@ -327,7 +458,7 @@ def _widths(layers, process):
 
 def cut_layers(plate, process):
     """Contours of all layers (first fine stage, see FDMPipeline.STAGES)."""
-    links = [o for o in FDMJob.models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]
+    links = FDMJob.plate_links(plate)
     height = max((FDMJob._bound_box(link).ZMax for link in links), default=0)
     with _Progress("progress.layers", height / process.quality.layer_height + 1) as bar:
         return slice_plate(plate, process.quality, bar.tick)
@@ -350,8 +481,7 @@ def cut_inner(layers, process):
             if i:
                 j = layers[i - 1].same if layers[i - 1].same is not None else i - 1
                 source = layers[j]
-                if widths[j] == width and layer.rings and len(layer.rings) == len(source.rings) \
-                        and _close_rings(layer.rings, source.rings) and _close_rings(source.rings, layer.rings):
+                if widths[j] == width and _same_contours(layer, source):
                     shift = _shift(source, layer)
                     layer.inner = None if source.inner is None else source.inner.translated(shift)
                     layer.wall = None if source.wall is None else \
@@ -360,6 +490,13 @@ def cut_inner(layers, process):
                     continue
             make_inner(layer, process.strength.wall_loops, width)
     return layers
+
+
+def _same_contours(a, b):
+    """Layers a and b have the same contours (within SAME_CONTOUR), also those of every nozzle."""
+    return bool(a.rings) and len(a.rings) == len(b.rings) and _close_rings(a.rings, b.rings) \
+        and _close_rings(b.rings, a.rings) and a.parts.keys() == b.parts.keys() \
+        and all(_same_contours(part, b.parts[n]) for n, part in a.parts.items())
 
 
 def _moved(shape, shift):
@@ -386,7 +523,19 @@ def cut_walls(layers, process, only=None):
                 make_walls(layer, process.strength.wall_loops, width, inner=False)
             if layer.no_wall is not None:
                 _clip_walls(layer, width)
+    _warn_thin(layers)
     return layers
+
+
+def _warn_thin(layers):
+    """Tell which colors are too narrow for a wall somewhere and are missing there."""
+    from FDMi18n import tr
+    first = {}
+    for layer in layers:
+        for n in layer.thin:
+            first.setdefault(n, layer.z)
+    for n, z in first.items():
+        FreeCAD.Console.PrintWarning("FDM: " + tr("msg.thin_part", i=n, z=f"{z:.2f}") + "\n")
 
 
 def _clip_walls(layer, width):
@@ -418,16 +567,14 @@ def _island_walls(layers, i, wall_loops, width):
     """Wall loops of layer i island by island: the islands of wall_counts with their own count, the others
     together with wall_loops; every island keeps closed loops."""
     layer = layers[i]
-    islands = outline(layers, i).Faces
-    groups = [([w for k, f in enumerate(islands) if k not in layer.wall_counts for w in f.Wires], wall_loops)]
-    groups += [(islands[k].Wires, n) for k, n in layer.wall_counts.items() if k < len(islands)]
-    walls = []
-    for wires, n in groups:
-        part = make_walls(Layer(layer.z, layer.height, wires), n, width, inner=False).walls
-        walls += [[] for _ in range(len(part) - len(walls))]
-        for k, loop in enumerate(part):
-            walls[k] += loop
-    layer.walls = walls
+    faces = islands(layers, i)
+    if layer.parts:  # one by one: together, touching islands of two nozzles would become one
+        groups = [(f.Wires, layer.wall_counts.get(k, wall_loops)) for k, f in enumerate(faces)]
+    else:
+        groups = [([w for k, f in enumerate(faces) if k not in layer.wall_counts for w in f.Wires], wall_loops)]
+        groups += [(faces[k].Wires, n) for k, n in layer.wall_counts.items() if k < len(faces)]
+    layer.walls = _merge_loops(make_walls(Layer(layer.z, layer.height, wires), n, width, inner=False).walls
+                               for wires, n in groups)
 
 
 def _cut_out(layer, face):
@@ -444,12 +591,12 @@ def set_wall_count(layers, i, point, n, width):
     """Island of layer i that contains point gets n walls: its inner area and the infill regions
     follow. What fewer walls leave free becomes solid infill; what more walls take is cut out of every region."""
     layer = layers[i]
-    islands = outline(layers, i).Faces
-    k = next((k for k, f in enumerate(islands)
+    faces = islands(layers, i)
+    k = next((k for k, f in enumerate(faces)
               if f.isInside(FreeCAD.Vector(point[0], point[1], f.BoundBox.ZMin), 1e-4, True)), None)
     if k is None:
         return
-    island = islands[k]
+    island = faces[k]
     new_inner = make_inner(Layer(layer.z, layer.height, island.Wires), n, width).inner
     old_inner = boolean(layer.inner, island, AREA_INTERSECTION)
     taken, freed = boolean(old_inner, new_inner, AREA_DIFFERENCE), boolean(new_inner, old_inner, AREA_DIFFERENCE)
@@ -540,11 +687,14 @@ def path_support(layers, process):
     return layers
 
 
-def path_extras(layers, process):
-    """Skirt/brim and ironing."""
+def path_extras(layers, process, dimensions=None):
+    """Skirt/brim, ironing and, with several nozzles, their order and the prime tower on a plate of dimensions
+    (fdm_models.Dimensions, None: the default size)."""
     make_skirt_brim(layers, process.others, process.quality.initial_layer_line_width)
     make_ironing(layers, process.quality.ironing_type, process.quality.line_width)
-    return layers
+    import FDMTower
+    import fdm_models
+    return FDMTower.add(layers, process, dimensions or fdm_models.Dimensions())
 
 
 def path_stage(layers, process):
@@ -795,15 +945,30 @@ def make_infill(layer, index, strength, width):
     mode, alternate = PATTERNS.get(strength.sparse_infill_pattern, (POCKET_ZIGZAG, True))
     sparse_angle = 45 + (turn if alternate else 0)
     layer.paths = []
+    split = _part_splitter(layer)
+
+    def add(kind, shape, *args):
+        for face in split(shape):
+            layer.paths += [(w, kind) for w in fill(face, *args)]
+
     for face, angle in layer.bridges:  # bridges first, straight across the gap (already cut out: _cut_bridges)
-        layer.paths += [(w, "bridge") for w in fill(face, POCKET_ZIGZAG, 1.0, width, angle)]
-    layer.paths += [(w, "solid_infill") for w in fill(getattr(layer, "solid", None), POCKET_ZIGZAG, 1.0, width, 45 + turn)]
-    layer.paths += [(w, "sparse_infill") for w in fill(getattr(layer, "sparse", None), mode,
-                                                         strength.sparse_infill_density / 100, width, sparse_angle)]
+        add("bridge", face, POCKET_ZIGZAG, 1.0, width, angle)
+    add("solid_infill", layer.solid, POCKET_ZIGZAG, 1.0, width, 45 + turn)
+    add("sparse_infill", layer.sparse, mode, strength.sparse_infill_density / 100, width, sparse_angle)
     for face, density, pattern in layer.custom:  # region overrides (apply_overrides)
         mode, alternate = PATTERNS.get(pattern, (POCKET_ZIGZAG, True))
-        layer.paths += [(w, "sparse_infill") for w in fill(face, mode, density / 100, width, 45 + (turn if alternate else 0))]
+        add("sparse_infill", face, mode, density / 100, width, 45 + (turn if alternate else 0))
     return layer
+
+
+def _part_splitter(layer):
+    """Function that cuts an infill region of layer into one region per nozzle. Walls keep the regions of two nozzles
+    apart, so it only has to cut where there are none: the area without walls, or no walls at all."""
+    walled = layer.no_wall is None and layer.walls and 0 not in layer.wall_counts.values()
+    if len(layer.parts) < 2 or walled:
+        return lambda shape: [shape]
+    parts = [region(part.wires) for part in layer.parts.values()]
+    return lambda shape: [boolean(shape, part, AREA_INTERSECTION) for part in parts]
 
 
 # --- region overrides: the user changes single regions of the cut view (FDMRegions) ---
@@ -825,8 +990,8 @@ def layer_regions(layer, walls=True):
     out += [("bridge", f, angle) for face, angle in layer.bridges for f in face.Faces]
     if layer.overhang is not None:
         out += [("overhang", f, None) for f in layer.overhang.Faces]
-    islands = layer.wall.get() if walls and layer.wall is not None else None
-    out += [("wall", f, layer.wall_counts.get(k)) for k, f in enumerate(islands.Faces if islands is not None else [])]
+    band = layer.wall.get() if walls and layer.wall is not None else None
+    out += [("wall", f, layer.wall_counts.get(k)) for k, f in enumerate(band.Faces if band is not None else [])]
     return out
 
 

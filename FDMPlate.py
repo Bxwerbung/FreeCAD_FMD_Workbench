@@ -97,7 +97,7 @@ KIND_COLORS = {
     "sparse_infill": (0.7, 0.2, 0.2), "solid_infill": (0.6, 0.3, 0.8),
     "bridge": (0.3, 0.5, 1.0), "support": (0.2, 0.8, 0.3),
     "skirt": (0.0, 0.7, 0.7), "brim": (0.0, 0.7, 0.7),
-    "ironing": (0.9, 0.5, 0.6), "travel": (0.6, 0.6, 0.6),
+    "ironing": (0.9, 0.5, 0.6), "prime_tower": (0.5, 0.5, 0.35), "travel": (0.6, 0.6, 0.6),
 }
 TUBE_SIDES = 8  # corners of the flat octagon cross-section
 
@@ -161,7 +161,8 @@ _layer_switches = []  # one SoSwitch around each layer node: the layer range sli
 _view_layers = None  # (name, result, width) of the shown view, for the path scrubber of the sliced view
 _scrub = None        # SoSeparator for the partly printed top layer and the nozzle
 _moves = {}          # layer index -> print_moves of the sliced view; slider steps must not re-order paths
-_built = {}          # view name -> (result, width, offset, layer nodes, layer_z): switching back reuses the nodes
+_built = {}          # view name -> (result, width, offset, shown_colors, layer nodes, layer_z): switching back reuses the nodes
+shown_colors = None  # "#RRGGBB" per nozzle while the views show the nozzles, None: the kinds of paths and regions
 _model_state = {}    # link name -> (Visibility, Transparency, Selectable) before the models were changed
 
 
@@ -277,6 +278,21 @@ REGION_LIFT = 0.01  # mm; overhangs lie on the infill regions, lifted a little s
 EMPTY_TRANSPARENCY = 0.95  # regions left unprinted: only a hint of colour, but they can still be clicked
 
 
+def _path_label(kind, nozzle):
+    """What paths are grouped and colored by: the number of their nozzle or, without shown_colors, their kind."""
+    return kind if shown_colors is None else nozzle
+
+
+def _label_color(label):
+    if isinstance(label, str):
+        return KIND_COLORS.get(label, KIND_COLORS["travel"])
+    return _rgb(shown_colors[label - 1]) if label <= len(shown_colors) else KIND_COLORS["travel"]
+
+
+def _rgb(color):
+    return tuple(int(color[k:k + 2], 16) / 255 for k in (1, 3, 5))
+
+
 def region_name(layer_index, region_index):
     """Node name of a cut view region, found again by FDMRegions when it is clicked; region_index "wall" for the
     wall band of all islands in the layer."""
@@ -291,11 +307,20 @@ def _cut_layer(layer, index):
     sep = coin.SoSeparator()
     sep.addChild(_lines_node([[tuple(p) for p in FDMGcode.wire_points(w)] for w in layer.wires],
                              CUT_COLORS["contour"]))
-    sep.addChild(_sides_node(layer, CUT_COLORS["wall"]))  # not named: a click goes to the regions
     z = layer.z - layer.height / 2
     # wall band: between the contours and the rim of the inner area, as wide as the walls are at each spot
     contours = layer.rings or [np.array([(p.x, p.y) for p in FDMGcode.wire_points(w)[:-1]]) for w in layer.wires]
-    nodes = [(region_name(index, "wall"), _area_node(contours + _rings(layer.inner), z, CUT_COLORS["wall"], layer.height))]
+    if shown_colors is None:
+        bands = [(layer, contours, layer.inner, CUT_COLORS["wall"])]
+    elif not layer.parts:
+        bands = [(layer, contours, layer.inner, _label_color(layer.nozzle))]
+    else:
+        bands = [(part, part.rings, FDMSlicer.boolean(layer.inner, FDMSlicer.region(part.wires), FDMSlicer.AREA_INTERSECTION),
+                  _label_color(n)) for n, part in layer.parts.items()]
+    nodes = []
+    for part, rings, inner, color in bands:
+        sep.addChild(_sides_node(part, color))  # not named: a click goes to the regions
+        nodes.append((region_name(index, "wall"), _area_node(rings + _rings(inner), z, color, layer.height)))
     for n, (kind, face, _) in enumerate(FDMSlicer.layer_regions(layer, walls=False)):
         # an empty region is one sheet, no slab: several layers of them must not add up to a solid colour
         node = _area_node(_rings(face), z, CUT_COLORS[kind], 0.0 if kind == "empty" else layer.height)
@@ -315,24 +340,32 @@ def _cut_layer(layer, index):
 def _sliced_layer(layer, width):
     import FDMGcode
     sep = coin.SoSeparator()
+    import FDMSlicer
+    by_label = {}
     for kind, wires in layer_kinds(layer).items():
+        for w in wires:
+            nozzle = None if shown_colors is None else FDMSlicer.nozzle_of(layer, w, kind)
+            by_label.setdefault(_path_label(kind, nozzle), []).append(w)
+    for w, nozzle, _ in layer.tower:
+        by_label.setdefault(_path_label("prime_tower", nozzle), []).append(w)
+    for label, wires in by_label.items():
         tubes = [tube_mesh([tuple(p) for p in FDMGcode.wire_points(w)], width, layer.height) for w in wires]
-        sep.addChild(_mesh_node(tubes, KIND_COLORS.get(kind, KIND_COLORS["travel"])))
+        sep.addChild(_mesh_node(tubes, _label_color(label)))
     return sep
 
 
 def _gcode_layer(paths, height, offset):
     dx, dy = offset
     sep = coin.SoSeparator()
-    by_kind, travels = {}, []
-    for kind, width, z, xy in paths:
+    by_label, travels = {}, []
+    for kind, width, z, xy, nozzle in paths:
         line = [(x - dx, y - dy, z - height / 2) for x, y in xy]  # G-code z is the top of the layer
         if kind == "travel":
             travels.append(line)
         else:
-            by_kind.setdefault(kind, []).append(tube_mesh(line, width, height))
-    for kind, tubes in by_kind.items():
-        sep.addChild(_mesh_node(tubes, KIND_COLORS.get(kind, KIND_COLORS["travel"])))
+            by_label.setdefault(_path_label(kind, nozzle), []).append(tube_mesh(line, width, height))
+    for label, tubes in by_label.items():
+        sep.addChild(_mesh_node(tubes, _label_color(label)))
     if travels:
         sep.addChild(_lines_node(travels, KIND_COLORS["travel"]))
     return sep
@@ -347,7 +380,7 @@ def _cut_key(i, layer):
     # the stage copies get new lists, the wire objects stay: the first one stands for the contours
     ids = [layer.wires[0] if layer.wires else None, layer.sparse, layer.solid, layer.overhang, layer.empty, layer.inner]
     ids += [f for f, _ in layer.bridges] + [c[0] for c in layer.custom]
-    return (i, layer.height) + tuple(id(o) for o in ids) + tuple(a for _, a in layer.bridges) + \
+    return (i, layer.height, shown_colors) + tuple(id(o) for o in ids) + tuple(a for _, a in layer.bridges) + \
         tuple(c[1:] for c in layer.custom) + tuple(sorted(layer.wall_counts.items()))
 
 
@@ -374,19 +407,50 @@ def _layer_nodes(name, result, width, offset):
     import FDMGcode
     nodes, below = [], 0.0
     for paths in FDMGcode.read_gcode(result):
-        z = max((p[2] for p in paths), default=below)
+        z = max((p[2] for p in paths if p[0] != "travel"), default=below)  # travels go up for a tool change
         nodes.append(_gcode_layer(paths, (z - below) or width / 2, offset))
         layer_z.append(z)
         below = z
     return nodes
 
 
-def _links():
+def _links(doc=None):
+    """Model links on all plates of doc (default: the active document)."""
     import FreeCAD
     import FDMJob
-    job = FDMJob.get_job(FreeCAD.ActiveDocument) if FreeCAD.ActiveDocument else None
+    job = FDMJob.get_job(doc or FreeCAD.ActiveDocument)
     return [o for p in (FDMJob.plates(job) if job else []) for o in FDMJob.models_folder(p).Group
             if getattr(o, "ViewObject", None) is not None]
+
+
+NOZZLE_MATERIAL = "FDM_NozzleColor"  # node name
+
+
+def color_models(colors):
+    """Show every model link in all open documents in the color of its nozzle; colors: "#RRGGBB" per nozzle, an
+    empty list (or a nozzle the printer does not have) gives the model its own color back.
+    An overriding material in the link's scene graph instead of its ShapeAppearance: that one has no effect on
+    meshes (FreeCAD 26.3), and this way the document does not count as changed."""
+    import FreeCAD
+    import FDMJob
+    for doc in FreeCAD.listDocuments().values():
+        for link in _links(doc):
+            root, number = link.ViewObject.RootNode, FDMJob.nozzle(link)
+            first = root.getChild(0) if root.getNumChildren() else None
+            material = first if first is not None and first.getName().getString() == NOZZLE_MATERIAL else None
+            if not 1 <= number <= len(colors):
+                if material is not None:
+                    root.removeChild(material)
+                continue
+            if material is None:
+                material = coin.SoMaterial()
+                for field in (material.ambientColor, material.specularColor, material.emissiveColor,
+                              material.shininess, material.transparency):
+                    field.setIgnored(True)  # only the color: the cut view makes the models see-through
+                material.setOverride(True)
+                material.setName(NOZZLE_MATERIAL)
+                root.insertChild(material, 0)
+            material.diffuseColor = _rgb(colors[number - 1])
 
 
 def _set_models(name):
@@ -405,14 +469,16 @@ def _set_models(name):
         _model_state.clear()
 
 
-def show_view(name, result=None, width=0.4, offset=(0.0, 0.0)):
+def show_view(name, result=None, width=0.4, offset=(0.0, 0.0), colors=None):
     """Show one stage view: "model" (only the models), "cut" (layers of FDMSlicer.cut_stage),
     "sliced" (layers of path_stage) or "gcode" (text of make_gcode, offset = FDMGcode.origin_offset).
     width: line width for the sliced tubes. result None: the view stays empty.
+    colors: "#RRGGBB" per nozzle to color paths and wall bands by nozzle; None: by kind.
     The nodes are kept per view and reused while the pipeline returns the same result object
     (a recomputed stage is a new object, so it is rebuilt)."""
-    global _switch, _switch_view, layer_nodes, _layer_switches, _view_layers, _scrub
+    global _switch, _switch_view, layer_nodes, _layer_switches, _view_layers, _scrub, shown_colors
     hide_view()
+    shown_colors = None if colors is None else tuple(colors)
     if Gui.ActiveDocument is None:
         return
     _set_models(name)
@@ -420,12 +486,12 @@ def show_view(name, result=None, width=0.4, offset=(0.0, 0.0)):
         return
     root = coin.SoSeparator()
     built = _built.get(name)
-    if built is not None and built[0] is result and built[1:3] == (width, tuple(offset)):
-        layer_nodes = built[3]
-        layer_z[:] = built[4]
+    if built is not None and built[0] is result and built[1:4] == (width, tuple(offset), shown_colors):
+        layer_nodes = built[4]
+        layer_z[:] = built[5]
     else:
         layer_nodes = _layer_nodes(name, result, width, offset)
-        _built[name] = (result, width, tuple(offset), layer_nodes, list(layer_z))
+        _built[name] = (result, width, tuple(offset), shown_colors, layer_nodes, list(layer_z))
     _layer_switches = []
     for node in layer_nodes:
         layer_switch = coin.SoSwitch()
@@ -475,14 +541,15 @@ def set_layer_range(lo, hi):
 
 
 def print_moves(layer, process, first):
-    """Extruded paths of a sliced layer in print order (as make_gcode prints them): [(kind, width, [(x, y, z)])].
+    """Extruded paths of a sliced layer in print order (as make_gcode prints them): [(kind, width, [(x, y, z)])];
+    with shown_colors the number of the nozzle instead of the kind (_path_label).
     shortcut: each layer starts its nearest-first order from no position, make_gcode from the last layer's end;
     the first path of a layer may differ, carry the end position over if that matters."""
     import FDMGcode
     moves, pos = [], None
-    for group in FDMGcode.layer_groups(layer, process, first):
+    for nozzle, group in [(n, g) for n, groups in FDMGcode.layer_steps(layer, process, first) for g in groups]:
         ordered, pos = FDMGcode.order_group(group, pos, process.quality.seam_position)
-        moves += [(kind, width, [(p.x, p.y, p.z) for p in points]) for points, kind, width, _, _ in ordered]
+        moves += [(_path_label(kind, nozzle), width, [(p.x, p.y, p.z) for p in points]) for points, kind, width, _, _ in ordered]
     return moves
 
 
@@ -556,12 +623,12 @@ def set_progress(layer_index, length, process):
     if full:
         return total
     done, point = moves_until(moves, length)
-    by_kind = {}
-    for kind, w, pts in done:
+    by_label = {}
+    for label, w, pts in done:
         if len(pts) > 1:
-            by_kind.setdefault(kind, []).append(tube_mesh(pts, w, layer.height))
-    for kind, tubes in by_kind.items():
-        _scrub.addChild(_mesh_node(tubes, KIND_COLORS.get(kind, KIND_COLORS["travel"])))
+            by_label.setdefault(label, []).append(tube_mesh(pts, w, layer.height))
+    for label, tubes in by_label.items():
+        _scrub.addChild(_mesh_node(tubes, _label_color(label)))
     if point is not None:
         _scrub.addChild(_nozzle_node(point))
     return total

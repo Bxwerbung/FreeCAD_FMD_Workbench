@@ -4,6 +4,7 @@ import FreeCAD
 import FreeCADGui as Gui
 
 import FDMJob
+import FDMSlicer
 from FDMi18n import tr
 
 ICON_PATH = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "MeineWerkbank", "icon.png")
@@ -147,8 +148,7 @@ class FDMAddModelCommand:
         if not sources:
             FreeCAD.Console.PrintWarning("FDM: " + tr("msg.no_model") + "\n")
             return
-        for source in sources:
-            FDMJob.add_model(plate, source)
+        FDMJob.add_models(plate, sources)
         if Gui.activeWorkbench().name() == "FDM":
             FDMJob.hide_sources()  # the new originals as well, like on activating the workbench
         doc.recompute()
@@ -173,14 +173,13 @@ class FDMImportModelCommand:
         doc = FreeCAD.ActiveDocument
         job = FDMJob.get_job(doc)
         plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+        sources = []  # of all files: parts of one model in several STL files stay together
         for path in paths:
             try:
-                sources = FDMJob.import_file(doc, path)
+                sources += FDMJob.import_file(doc, path)
             except Exception as e:  # a broken file must not stop the others
                 FreeCAD.Console.PrintError(f"FDM: {path}: {e}\n")
-                continue
-            for source in sources:
-                FDMJob.add_model(plate, source)
+        FDMJob.add_models(plate, sources)
         if Gui.activeWorkbench().name() == "FDM":
             FDMJob.hide_sources()
         doc.recompute()
@@ -223,6 +222,137 @@ class FDMAutoDropCommand:
         FreeCAD.ActiveDocument.recompute()
 
 
+def nozzle_menu(models):
+    """Menu with every nozzle of the chosen printer (color, filament); choosing one assigns it to models."""
+    from PySide import QtGui, QtWidgets
+    menu = QtWidgets.QMenu(Gui.getMainWindow())
+    used = {FDMJob.nozzle(m) for m in models}
+    for i, nozzle in enumerate(_printer().nozzles, start=1):
+        pixmap = QtGui.QPixmap(16, 16)
+        pixmap.fill(QtGui.QColor(nozzle.color))
+        action = menu.addAction(QtGui.QIcon(pixmap), tr("nozzle.entry", i=i, filament=nozzle.loaded_filament))
+        if used == {i}:
+            menu.setDefaultAction(action)  # bold: the nozzle the models have now
+        action.triggered.connect(lambda _=False, n=i: [FDMJob.set_nozzle(m, n) for m in models])
+    return menu
+
+
+class FDMNozzleCommand:
+    """Choose the nozzle (and with it filament and color) that prints the selected models."""
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.nozzle.menu"), "ToolTip": tr("cmd.nozzle.tooltip")}
+
+    def IsActive(self):
+        return bool(selected_models())
+
+    def Activated(self):
+        from PySide import QtGui
+        nozzle_menu(selected_models()).exec(QtGui.QCursor.pos())
+
+
+def _nozzle_problem(plate, printer):
+    """Why plate cannot be sliced with the nozzles its models have; None if it can."""
+    links = FDMJob.plate_links(plate)
+    missing = [o.Label for o in links if not 1 <= FDMJob.nozzle(o) <= len(printer.nozzles)]
+    if missing:
+        return tr("msg.nozzle_missing", models=", ".join(missing), printer=printer.name, count=len(printer.nozzles))
+    return None
+
+
+def _warn(text):
+    from PySide import QtWidgets
+    QtWidgets.QMessageBox.warning(Gui.getMainWindow(), "FDM", text)
+
+
+def _blocked(plate, printer):
+    """Tell the user about a _nozzle_problem; True if there is one."""
+    problem = _nozzle_problem(plate, printer)
+    if problem is not None:
+        _warn(problem)
+    return problem is not None
+
+
+BED_TOLERANCE = 10.0  # °C the bed temperatures of the filaments on one plate may differ without a warning
+
+
+def _bed_warning(plate, filaments):
+    """Text when the filaments used on plate want clearly different bed temperatures, else None."""
+    used = [filaments[n - 1] for n in sorted({FDMJob.nozzle(o) for o in FDMJob.plate_links(plate)})]
+    beds = {f"{f.name} ({f.firstlayer_headbed_tmp:.0f} °C)": f.firstlayer_headbed_tmp for f in used}
+    if not beds or max(beds.values()) - min(beds.values()) <= BED_TOLERANCE:
+        return None
+    return tr("msg.bed_temps", filaments=", ".join(beds), bed=f"{max(beds.values()):.0f}")
+
+
+class _ColorObserver:
+    """Colors the models of a document that was opened or brought to the front."""
+
+    def slotActivateDocument(self, doc):
+        _color_models_later()
+
+    def slotFinishRestoreDocument(self, doc):
+        _color_models_later()
+
+
+_color_observer = None
+_colors_pending = False
+
+
+def _color_models_later():
+    """Color the models once the current change is complete; many changes in a row (dragging) color once."""
+    global _colors_pending
+    if _colors_pending:
+        return
+    _colors_pending = True
+    from PySide import QtCore
+    QtCore.QTimer.singleShot(0, _color_models)
+
+
+def _color_models():
+    global _colors_pending
+    _colors_pending = False
+    if _color_observer is not None:  # the workbench may have been left meanwhile
+        import FDMPlate
+        FDMPlate.color_models([n.color for n in _printer().nozzles])
+        _recolor_view()
+
+
+def _recolor_view():
+    """Draw the shown stage view again when the nozzle colors changed; only what is already computed."""
+    import FDMPipeline
+    import FDMPlate
+    colors = view_colors()
+    if colors is None or FDMPlate.shown_colors in (None, tuple(colors)):
+        return
+    plate = _plate()
+    stage = VIEW_STAGES.get(setting("View"))
+    if plate is not None and stage in FDMPipeline.results.get(plate.Name, {}):
+        show_stage_view()
+
+
+def install_model_colors():
+    """Show the models in the color of their nozzle while the workbench is active."""
+    import FDMPipeline
+    global _color_observer
+    if _color_observer is None:
+        _color_observer = _ColorObserver()
+        FreeCAD.addDocumentObserver(_color_observer)
+        FDMPipeline.listeners.append(_color_models_later)  # nozzle, printer or models changed
+    _color_models_later()
+
+
+def uninstall_model_colors():
+    import FDMPipeline
+    import FDMPlate
+    global _color_observer
+    if _color_observer is not None:
+        FreeCAD.removeDocumentObserver(_color_observer)
+        FDMPipeline.listeners.remove(_color_models_later)
+        _color_observer = None
+    FDMPlate.color_models([])
+
+
 def _plate():
     """Plate the slice buttons and the stage bar work on: the active one, else the first (None without a job)."""
     job = FDMJob.get_job(FreeCAD.ActiveDocument)
@@ -242,9 +372,15 @@ class FDMSliceCommand:
         import time
         import FDMPipeline
         plate = _plate()
+        if _blocked(plate, _printer()):
+            return
         start = time.time()
         FDMPipeline.invalidate(plate)
-        FDMPipeline.run(plate, "gcode", _slice_settings())
+        try:
+            FDMPipeline.run(plate, "gcode", _slice_settings())
+        except FDMSlicer.SliceError as e:
+            _warn(str(e))
+            return
         _sliced(plate, "gcode", start)
 
 
@@ -272,41 +408,55 @@ class FDMNextStageCommand:
         import time
         import FDMPipeline
         plate = _plate()
+        if _blocked(plate, _printer()):
+            return
         start = time.time()
-        _sliced(plate, FDMPipeline.next_stage(plate, _slice_settings()), start)
+        try:
+            stage = FDMPipeline.next_stage(plate, _slice_settings())
+        except FDMSlicer.SliceError as e:
+            _warn(str(e))
+            return
+        _sliced(plate, stage, start)
+
+
+def _printer():
+    """Printer chosen in the panel."""
+    import fdm_models
+    import FDMPanel  # imported here: FDMPanel imports FDMGui
+    return fdm_models.load_printers()[FDMPanel.selected_index("printer")]
 
 
 def _slice_settings():
-    """(printer, process, filament) as chosen in the panels."""
+    """(printer, process, filaments) as chosen in the panels; filaments: the one loaded in each nozzle."""
     import fdm_models
-    import FDMPanel  # imported here: FDMPanel imports FDMGui
-    printer = fdm_models.load_printers()[FDMPanel.selected_index("printer")]
+    import FDMPanel
+    printer = _printer()
     process = fdm_models.load_processes()[FDMPanel.selected_index("process")]
     filaments = fdm_models.load_filaments()
-    # shortcut: filament of the first nozzle from printer.json; the panel's filament box is not stored yet
-    wanted = printer.nozzles[0].loaded_filament if printer.nozzles else ""
-    filament = next((f for f in filaments if f.name == wanted), filaments[0] if filaments else fdm_models.Filament())
-    return printer, process, filament
+    default = filaments[0] if filaments else fdm_models.Filament()
+    return printer, process, [next((f for f in filaments if f.name == n.loaded_filament), default)
+                              for n in printer.nozzles]
 
 
 # --- toolbar: stage view and auto/manual mode ---
 PARAMS = "User parameter:BaseApp/Preferences/Mod/FDM"
 MODES = ["auto", "manual"]
+COLORS = ["kind", "nozzle"]  # what the colors of the stage views show
 VIEW_STAGES = {"cut": "edit", "sliced": "paths", "gcode": "gcode"}  # view -> last FDMPipeline stage it shows
 # fine stage -> view that shows it; layers/pattern/edit have no paths yet, the cut view fits them
 STAGE_VIEW = {"layers": "cut", "pattern": "cut", "edit": "cut", "walls": "sliced", "infill": "sliced", "support": "sliced",
               "paths": "sliced", "gcode": "gcode"}
-_boxes = {}  # "View"/"Mode" -> QComboBox in the FDM toolbar
+_boxes = {}  # "View"/"Mode"/"Color" -> QComboBox in the FDM toolbar
 _box_actions = []  # toolbar actions of the boxes, removed again on Deactivated
 
 
 def _choices():
     import FDMPlate
-    return {"View": FDMPlate.VIEWS, "Mode": MODES}
+    return {"View": FDMPlate.VIEWS, "Mode": MODES, "Color": COLORS}
 
 
 def setting(key):
-    """Stored choice of the toolbar box key ("View", "Mode")."""
+    """Stored choice of the toolbar box key ("View", "Mode", "Color")."""
     values = _choices()[key]
     value = FreeCAD.ParamGet(PARAMS).GetString(key, values[0])
     return value if value in values else values[0]
@@ -314,12 +464,17 @@ def setting(key):
 
 def _chosen(key, index):
     FreeCAD.ParamGet(PARAMS).SetString(key, _choices()[key][index])
-    if key == "View":
+    if key in ("View", "Color"):
         show_stage_view()
 
 
+def view_colors():
+    """Nozzle colors for FDMPlate.show_view, None when the views show the kinds of paths."""
+    return [n.color for n in _printer().nozzles] if setting("Color") == "nozzle" else None
+
+
 def install_toolbar_boxes():
-    """View and mode boxes at the end of the FDM toolbar."""
+    """View, mode and color boxes at the end of the FDM toolbar."""
     from PySide import QtWidgets
     bar = Gui.getMainWindow().findChild(QtWidgets.QToolBar, "FDM")
     if bar is None or _boxes:
@@ -329,7 +484,7 @@ def install_toolbar_boxes():
     _boxes["View"] = stages
     _box_actions.append((bar, bar.addWidget(stages)))
     FDMPipeline.listeners.append(stages.update)  # cache changed (sliced, invalidated): repaint the fill
-    for key, values in [("Mode", MODES)]:
+    for key, values in [("Mode", MODES), ("Color", COLORS)]:
         box = QtWidgets.QComboBox()
         # shortcut: texts are set once, a language change shows them after the next workbench switch
         box.addItems([tr(f"{key.lower()}.{v}") for v in values])
@@ -451,15 +606,22 @@ def show_stage_view():
         FDMSliders.hide()
         return
     plate = _plate()
-    printer, process, filament = _slice_settings()
-    if setting("Mode") == "auto":
-        FDMPipeline.run(plate, VIEW_STAGES[name], (printer, process, filament))
+    printer, process, filaments = _slice_settings()
+    problem = _nozzle_problem(plate, printer)
+    if problem is not None:
+        FreeCAD.Console.PrintWarning("FDM: " + problem + "\n")
+    elif setting("Mode") == "auto":
+        try:
+            FDMPipeline.run(plate, VIEW_STAGES[name], (printer, process, filaments))
+        except FDMSlicer.SliceError as e:  # shows what is there up to the stage that failed
+            problem = str(e)
+            FreeCAD.Console.PrintWarning("FDM: " + problem + "\n")
     # manual mode: the latest stage computed so far (sliced view with only walls, ...); G-code only when done
     stage = VIEW_STAGES[name] if name == "gcode" else FDMPipeline.last_done(plate, VIEW_STAGES[name])
     result = FDMPipeline.results.get(plate.Name, {}).get(stage)
-    if result is None:
+    if result is None and problem is None:
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.slice_first", plate=plate.Label) + "\n")
-    FDMPlate.show_view(name, result, process.quality.line_width, FDMGcode.origin_offset(printer))
+    FDMPlate.show_view(name, result, process.quality.line_width, FDMGcode.origin_offset(printer), view_colors())
     FDMSliders.show(name, [f"{i + 1}   {z:.2f}" for i, z in enumerate(FDMPlate.layer_z)], process)
     if name == "cut" and result is not None:
         FDMRegions.show(plate)
@@ -481,11 +643,21 @@ class FDMExportGcodeCommand:
         import FDMPipeline
         job = FDMJob.get_job(FreeCAD.ActiveDocument)
         plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+        settings = _slice_settings()
+        if _blocked(plate, settings[0]):
+            return
+        bed = _bed_warning(plate, settings[2])
+        if bed is not None:
+            _warn(bed)
         path, _ = QtGui.QFileDialog.getSaveFileName(Gui.getMainWindow(), tr("cmd.gcode.menu"),
                                                     plate.Label + ".gcode", "G-code (*.gcode)")
         if not path:
             return
-        gcode = FDMPipeline.run(plate, "gcode", _slice_settings())  # reuses the stages already computed
+        try:
+            gcode = FDMPipeline.run(plate, "gcode", settings)  # reuses the stages already computed
+        except FDMSlicer.SliceError as e:
+            _warn(str(e))
+            return
         layers = FDMPipeline.results[plate.Name]["layers"]
         with open(path, "w", encoding="ascii") as f:
             f.write(gcode)
@@ -502,8 +674,7 @@ class FDMCenterCommand:
         return bool(selected_models())
 
     def Activated(self):
-        for model in selected_models():
-            FDMJob.center_xy(model)
+        FDMJob.center_xy(*selected_models())
         FreeCAD.ActiveDocument.recompute()
 
 
@@ -607,6 +778,7 @@ Gui.addCommand("FDM_AutoDrop", FDMAutoDropCommand())
 Gui.addCommand("FDM_ImportModel", FDMImportModelCommand())
 Gui.addCommand("FDM_Move", FDMMoveCommand())
 Gui.addCommand("FDM_Center", FDMCenterCommand())
+Gui.addCommand("FDM_Nozzle", FDMNozzleCommand())
 Gui.addCommand("FDM_Slice", FDMSliceCommand())
 Gui.addCommand("FDM_NextStage", FDMNextStageCommand())
 Gui.addCommand("FDM_ExportGcode", FDMExportGcodeCommand())
@@ -624,6 +796,7 @@ COMMAND_KEYS = {
     "FDM_ImportModel": "cmd.importmodel",
     "FDM_Move": "cmd.move",
     "FDM_Center": "cmd.center",
+    "FDM_Nozzle": "cmd.nozzle",
     "FDM_Slice": "cmd.slice",
     "FDM_NextStage": "cmd.nextstage",
     "FDM_ExportGcode": "cmd.gcode",

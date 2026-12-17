@@ -44,7 +44,7 @@ try:
     gcode = FDMGcode.read_gcode(FDMPipeline.run(plate, "gcode", settings))
     for i in (0, 1, 25, len(layers) - 1):
         mine = [k for k, _, pts in FDMPlate.print_moves(layers[i], settings[1], i == 0)]
-        theirs = [k for k, _, _, _ in gcode[i] if k != "travel"]
+        theirs = [k for k, *_ in gcode[i] if k != "travel"]
         # read_gcode joins touching paths of one kind; compare the kind sequence without repeats
         squeeze = lambda ks: [k for n, k in enumerate(ks) if n == 0 or ks[n - 1] != k]
         assert squeeze(mine) == squeeze(theirs), (i, squeeze(mine), squeeze(theirs))

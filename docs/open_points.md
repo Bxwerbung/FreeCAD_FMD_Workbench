@@ -17,6 +17,18 @@ Bewusst nicht gebaut:
 Noch nicht geprüft: Zeichnen am Benchy mit der Hand (Fangen an vielen Hilfslinien, Tempo). In der Oberfläche
 getestet ist der Ablauf an einem Würfel.
 
+## Plan G (`docs/plans/G_nozzle_per_body.md`)
+
+Düse und Farbe je Körper, G-Code mit Düsenwechsel. Alle 5 Schritte sind fertig. Der Wechselablauf
+des Creator 5 Pro ist geklärt und steht im Plan.
+
+Vor dem ersten echten Einsatz:
+1. **Am Drucker testen.** Beaufsichtigt, zwei kleine Würfel, zweimal dasselbe PLA in verschiedenen Farben.
+2. **Passendes Prozessprofil wählen.** Für den Creator 5 Pro sind es die mit `@FF C5`. Das Panel wählt beim
+   Druckerwechsel kein passendes aus und warnt auch nicht (`compatible_printers` wird nicht benutzt).
+3. **Temperatur ab der zweiten Schicht.** Filamente kennen nur die der ersten Schicht, Flashforge druckt PLA danach
+   5 °C heißer.
+
 ## Bool-Ansicht
 
 Die drei alten Punkte (langsamer Aufbau, „Leer“ grau, fehlende Dreiecke) sind erledigt: Alle Flächen zeichnet
@@ -40,5 +52,7 @@ Punkte 1–5 und 7 sind eingebaut.
 
 ## Sonstiges
 
+- Der G-Code ist bei manchen Modellen (Brücke, Kugel) nicht bei jedem Lauf gleich, er wechselt zwischen zwei Fassungen. Das war
+  schon vor Plan G so. Beim Vergleichen alt/neu deshalb mehrmals rechnen.
 - `tests/data/tessellate_origin_face.brep` ist eine Textdatei. Git meldet LF → CRLF. Falls sie nach einem Checkout nicht mehr lesbar ist, eine `.gitattributes` mit `*.brep -text` anlegen.
 - `FDM_jsons/printer.json` und `filaments.json` werden auch von der Oberfläche geschrieben (Einstellungsfenster). Vor einem Commit prüfen, ob die Änderungen gewollt sind.

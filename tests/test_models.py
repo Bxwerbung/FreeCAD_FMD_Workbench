@@ -74,6 +74,7 @@ with tempfile.TemporaryDirectory() as d:
     printers[0].nozzles[0].color = "#123456"
     fdm_models.save_printers(printers, path)
     assert fdm_models.load_printers(path) == printers
+    assert fdm_models.load_printers(path)[0].nozzles[0].color == "#123456"  # == leaves the color out
     filaments = fdm_models.load_filaments()
     filaments[0].price = 25.5
     fdm_models.save_filaments(filaments, path)
