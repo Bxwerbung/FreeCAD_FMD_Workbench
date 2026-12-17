@@ -1,6 +1,6 @@
 # Plan H: Einzelne Flächen einfärben
 
-Status: Schritte 1 und 2 umgesetzt, 3 offen. Stand 2026-12-17. Baut auf Plan G auf (`G_nozzle_per_body.md`).
+Status: Alle 3 Schritte umgesetzt. Am Drucker noch nicht getestet. Stand 2026-12-17. Baut auf Plan G auf (`G_nozzle_per_body.md`).
 
 ## Umgesetzt
 - **Schritt 1:** `FDMJob.set_face_nozzle` / `face_nozzles` / `nozzles_used`, `FDMSlicer.face_body`, `_face_bodies`,
@@ -14,6 +14,14 @@ Status: Schritte 1 und 2 umgesetzt, 3 offen. Stand 2026-12-17. Baut auf Plan G a
   - In einer Baugruppe (`App::Part`) enthält `face` den Pfad zum Einzelteil (`Teil.Face6`).
   - Die Flächenfarben am Link gehören ganz der Werkbank: Von Hand am Link gesetzte gehen beim Einfärben verloren.
     Am Original bleibt alles, wie es ist.
+- **Schritt 3:** `FDMJob.located_faces` sucht die Flächen nach einer Änderung, `update_faces` speichert das Ergebnis,
+  aufgerufen aus `FDMGui._update_faces`. Gespeichert sind dafür Punkt, Richtung (`normal`) und Größe (`area`). Der Punkt
+  allein reichte nicht: Er geht verloren, wenn das Teil höher wird oder dort eine Bohrung entsteht. Die internen
+  Elementnamen von FreeCAD helfen nicht, sie ändern sich mit jedem neuen Feature.
+  1. Fläche durch den Punkt mit gleicher Richtung: übernommen, ohne Meldung.
+  2. Sonst die nächste mit gleicher Richtung und ähnlicher Größe (halb bis doppelt): übernommen, mit Bitte zu prüfen.
+  3. Sonst `lost`: wird wie das Modell gedruckt, mit Meldung. Der Eintrag bleibt und gilt wieder, wenn die Fläche
+     zurückkommt (Rückgängig).
 - **Fehler aus Plan G behoben:** Bei überlappenden Körpern mit Kanten genau aufeinander blieb in einzelnen Schichten die
   Fläche doppelt, sie wäre zweimal gedruckt worden (`_boxes_meet`, `CUT_OVER`).
 
@@ -82,8 +90,7 @@ Fertig, wenn Einfärben, Zurücknehmen, Verschieben, Speichern und erneutes Öff
 Fertig, wenn nach einer neuen Bohrung im Original dieselbe Fläche farbig bleibt und nach dem Löschen der Fläche die
 Warnung kommt.
 
-Reihenfolge 1 → 2 → 3. Vor Schritt 3 sollte der Befehl nicht ernsthaft benutzt werden, weil die Farbe nach einer
-Änderung am Modell falsch sitzen kann.
+Reihenfolge 1 → 2 → 3.
 
 ## Vorab geprüft (FreeCAD 26.3)
 - **Farbkörper:** An Zylinder, Kugel, Würfel mit Bohrung und rundum verrundetem Würfel (Radius 2 mm) ergab jede Fläche
@@ -101,4 +108,8 @@ Reihenfolge 1 → 2 → 3. Vor Schritt 3 sollte der Befehl nicht ernsthaft benut
   Warnung (`_warn_thin`).
 - **Enge Innenrundungen:** Außen trägt die Fläche 0,1 mm auf. Bei Radien unter 0,1 mm überschneidet sich das Netz.
   Dünne Wände unter der Tiefe werden ganz durchgefärbt.
+- **Geteilte Flächen:** Teilt eine Änderung eine Fläche in zwei (z. B. durch eine Nut), bleibt nur der Teil mit dem
+  gespeicherten Punkt farbig, ohne Meldung.
+- **Suche nach einer Änderung:** Meist unter 0,1 s. Wird eine Platte mit 361 Bohrungen höher, dauert sie einmalig rund
+  5 s, weil `distToShape` bei so vielen Löchern langsam ist.
 - **Rechenzeit:** Jeder Farbkörper wird einzeln geschnitten. Bei vielen Flächen messen.

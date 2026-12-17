@@ -40,6 +40,8 @@
   "cmd.colorface.menu": "Fläche einfärben",
   "cmd.colorface.tooltip": "Einschalten, dann Flächen anklicken und die Düse wählen, die sie druckt. Esc beendet.",
   "nozzle.like_model": "Wie das Modell",
+  "msg.faces_moved": "{model} wurde geändert. {count} eingefärbte Fläche(n) neu zugeordnet, bitte prüfen.",
+  "msg.faces_lost": "{model} wurde geändert. {count} eingefärbte Fläche(n) nicht wiedergefunden, sie werden wie das Modell gedruckt. Bitte neu einfärben.",
   "msg.mesh_faces": "{model} ist ein Netz und hat keine Flächen zum Einfärben. In der Part-Werkbank in einen Körper umwandeln.",
   "nozzle.entry": "Düse {i}: {filament}",
   "msg.nozzle_missing": "{printer} hat nur {count} Düse(n). Diesen Modellen eine vorhandene Düse zuweisen: {models}",

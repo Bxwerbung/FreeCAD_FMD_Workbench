@@ -146,4 +146,56 @@ try:
 finally:
     FreeCAD.closeDocument(doc.Name)
 
+# the original changes: the color stays on its face although FreeCAD numbers the faces anew
+def top_of(link):
+    """Colored faces of a model: [(center without placement, lost?)]."""
+    back = link.Placement.inverse()
+    return [None if "lost" in f else back.multVec(FDMJob.face_shape(link, f["face"]).CenterOfMass) for f in FDMJob.located_faces(link)]
+
+
+box = Part.makeBox(20, 20, 10)
+roof = face_at(box, lambda c: c.z > 9.9)
+turned = FreeCAD.Placement(V(30, 5, 0), FreeCAD.Rotation(30, 0, 0))
+hole = Part.makeCylinder(3, 10, V(4, 4, 0))
+for name, changed, z, guess in (
+        ("same", box, 10, False),
+        ("hole", box.cut(hole), 10, False),
+        ("hole at the clicked point", box.cut(Part.makeCylinder(3, 10, V(10, 10, 0))), 10, True),
+        ("higher", Part.makeBox(20, 20, 15), 15, True),
+        ("rounded", box.makeFillet(1, [e for e in box.Edges if e.Length == 10]), 10, False),
+        ("cone", Part.makeCone(10, 0, 10, V(10, 10, 0)), None, None)):
+    doc, plate, link = colored(box, {}, placement=turned)
+    try:
+        FDMJob.set_face_nozzle(link, roof, 2, V(10, 10, 10))
+        link.LinkedObject.Shape = changed
+        doc.recompute()
+        [center] = top_of(link)
+        if z is None:  # nothing similar: told, and printed like the model without an error
+            assert center is None, (name, center)
+            assert FDMJob.update_faces(link) == ([], [2]) and FDMJob.update_faces(link) == ([], []), name
+            assert FDMJob.nozzles_used(link) == {1}
+            assert all(l.parts == {} or list(l.parts) == [1] for l in FDMSlicer.slice_plate(plate, process.quality))
+            link.LinkedObject.Shape = box  # undone: back again
+            doc.recompute()
+            assert FDMJob.update_faces(link) == ([], []) and abs(top_of(link)[0].z - 10) < 1e-6
+            continue
+        assert center is not None and abs(center.z - z) < 1e-6, (name, center)
+        layers = FDMSlicer.slice_plate(plate, process.quality)  # before anything was stored
+        assert 2 in layers[-1].parts and 2 not in layers[0].parts, name
+        assert FDMJob.update_faces(link) == ([2] if guess else [], []), name
+        assert FDMJob.update_faces(link) == ([], []), name  # told once
+        assert abs(FDMJob.face_shape(link, FDMJob.face_nozzles(link)[0]["face"]).BoundBox.ZMax - z) < 1e-3, name
+    finally:
+        FreeCAD.closeDocument(doc.Name)
+
+# a small raised part is removed: its color must not jump to the big face below
+raised = box.fuse(Part.makeBox(4, 4, 2, V(8, 8, 10))).removeSplitter()
+doc, plate, link = colored(raised, {face_at(raised, lambda c: c.z > 11.9): 2})
+try:
+    link.LinkedObject.Shape = box
+    doc.recompute()
+    assert top_of(link) == [None] and FDMJob.update_faces(link) == ([], [2])
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
 print("test_faces: ok")

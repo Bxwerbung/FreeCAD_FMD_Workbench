@@ -428,9 +428,14 @@ PART_GAP = 0.025
 
 def _face_bodies(link):
     """[(nozzle, face_body, name for messages)] of the faces of a model that another nozzle prints."""
-    wanted = [f for f in FDMJob.face_nozzles(link) if f["nozzle"] != FDMJob.nozzle(link)]
+    # looked up here too: the original may have changed right before
+    wanted = [f for f in FDMJob.located_faces(link) if f["nozzle"] != FDMJob.nozzle(link)]
+    lost = sum("lost" in f for f in wanted)
+    if lost:
+        from FDMi18n import tr
+        FreeCAD.Console.PrintWarning("FDM: " + tr("msg.faces_lost", model=link.Label, count=lost) + "\n")
     return [(f["nozzle"], face_body(FDMJob.face_shape(link, f["face"]), link.FaceDepth.Value), f"{link.Label} {f['face']}")
-            for f in wanted]
+            for f in wanted if "lost" not in f]
 
 
 FACE_MIN = 0.5  # mm; strips of a colored face narrower than this stay with the model: no wall would fit in

@@ -31,8 +31,8 @@ Vor dem ersten echten Einsatz:
 
 ## Plan H (`docs/plans/H_color_faces.md`)
 
-Einzelne Flächen einfärben. Geht mit „Fläche einfärben“. Es fehlt Schritt 3: Nach einer Änderung am Original kann
-die Farbe auf einer falschen Fläche sitzen, weil FreeCAD die Flächen neu nummeriert.
+Einzelne Flächen einfärben. Alle Schritte sind fertig. Noch nicht geprüft: Druck und Rechenzeit beim Slicen mit
+vielen eingefärbten Flächen.
 
 ## Bool-Ansicht
 

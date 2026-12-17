@@ -446,7 +446,7 @@ def color_models(colors):
     for doc in FreeCAD.listDocuments().values():
         for link in _links(doc):
             _color_faces(link, {f["face"]: _rgb(colors[f["nozzle"] - 1]) for f in FDMJob.face_nozzles(link)
-                                if 1 <= f["nozzle"] <= len(colors)})
+                                if 1 <= f["nozzle"] <= len(colors) and "lost" not in f})
             root, number = link.ViewObject.RootNode, FDMJob.nozzle(link)
             first = root.getChild(0) if root.getNumChildren() else None
             material = first if first is not None and first.getName().getString() == NOZZLE_MATERIAL else None

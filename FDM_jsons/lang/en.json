@@ -40,6 +40,8 @@
   "cmd.colorface.menu": "Color face",
   "cmd.colorface.tooltip": "Switch on, then click faces and choose the nozzle that prints them. Esc ends it.",
   "nozzle.like_model": "Like the model",
+  "msg.faces_moved": "{model} was changed. {count} colored face(s) assigned anew, please check.",
+  "msg.faces_lost": "{model} was changed. {count} colored face(s) not found again, they are printed like the model. Please color them again.",
   "msg.mesh_faces": "{model} is a mesh and has no faces to color. Convert it to a solid in the Part workbench.",
   "nozzle.entry": "Nozzle {i}: {filament}",
   "msg.nozzle_missing": "{printer} only has {count} nozzle(s). Assign an existing nozzle to these models: {models}",

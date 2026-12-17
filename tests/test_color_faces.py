@@ -141,6 +141,22 @@ try:
     settle()
     link = doc.getObject("FDM_ModelLink")
     assert FDMJob.face_nozzles(link) == [saved] and shown(link) == {"Face6": (*blue, 1.0)}, shown(link)
+    # the original gets a hole: FreeCAD numbers the faces anew, the color follows
+    source = link.LinkedObject
+    source.Shape = Part.makeBox(20, 20, 20).cut(Part.makeCylinder(2, 20, V(4, 4, 0)))
+    doc.recompute()
+    settle()
+    [kept] = FDMJob.face_nozzles(link)
+    assert abs((link.Placement.inverse().multVec(FDMJob.face_shape(link, kept["face"]).CenterOfMass)).z - 20) < 1e-6, kept
+    assert kept["face"] != "Face6" and set(shown(link)) == {kept["face"]}, (kept, shown(link))
+    source.Shape = Part.makeCone(10, 0, 20, V(10, 10, 0))  # no such face: no color
+    doc.recompute()
+    settle()
+    assert "lost" in FDMJob.face_nozzles(link)[0] and shown(link) == {}, shown(link)
+    source.Shape = Part.makeBox(20, 20, 20)
+    doc.recompute()
+    settle()
+    assert shown(link) == {"Face6": (*blue, 1.0)}, shown(link)
     # back to the color of the model
     view = Gui.ActiveDocument.ActiveView
     view.viewTop()

@@ -380,8 +380,23 @@ def _color_models():
     _colors_pending = False
     if _color_observer is not None:  # the workbench may have been left meanwhile
         import FDMPlate
+        _update_faces()
         FDMPlate.color_models([n.color for n in _printer().nozzles])
         _recolor_view()
+
+
+def _update_faces():
+    """Find the colored faces again after a change of the originals and tell when one needs a look."""
+    import FDMPlate
+    for doc in FreeCAD.listDocuments().values():
+        for link in FDMPlate._links(doc):
+            if link.LinkedObject is None or not FDMJob.face_nozzles(link):
+                continue
+            moved, lost = FDMJob.update_faces(link)
+            for key, nozzles in (("msg.faces_moved", moved), ("msg.faces_lost", lost)):
+                if nozzles:  # shown as a bubble, not only in the report view
+                    FreeCAD.Console.PrintTranslatedUserWarning(
+                        "FDM", tr(key, model=link.Label, count=len(nozzles)) + "\n")
 
 
 def _recolor_view():
