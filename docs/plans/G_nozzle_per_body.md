@@ -1,6 +1,6 @@
 # G – Düse je Körper (mehrfarbig drucken)
 
-Status: Schritte 1 und 2 umgesetzt, 3 bis 5 offen. Stand 2026-12-17.
+Status: Schritte 1 bis 3 umgesetzt, 4 und 5 offen. Stand 2026-12-17.
 
 **Schritt 4 ist durchgeplant**, die Fragen zum Wechselbefehl sind geklärt (siehe „Wechselablauf des Creator 5 Pro“).
 
@@ -11,6 +11,10 @@ Status: Schritte 1 und 2 umgesetzt, 3 bis 5 offen. Stand 2026-12-17.
   Die Farbe ist ein überschreibendes Material im Szenenknoten des Links (`FDMPlate.color_models`), weil
   `ShapeAppearance` am Link bei Netzen nicht wirkt. Sie gilt nur, solange die Werkbank aktiv ist.
 - Mehrere zugleich hinzugefügte, importierte oder zentrierte Modelle behalten ihre Lage zueinander.
+- **Schritt 3:** `Layer.parts` hält je Düse die eigenen Konturen, `Layer.wires` / `rings` die gemeinsame Kontur (für Haut,
+  Überhang, Stütze). Innenfläche und Wände entstehen je Düse. Spalte bis 0,05 mm zwischen zwei Farben gelten als
+  Berührung (`PART_GAP`). Welche Düse einen Weg druckt, sagt `FDMSlicer.nozzle_of`. Mit einer Düse ist `parts` leer und
+  der G-Code unverändert. Ist eine Farbe irgendwo schmaler als eine Wand, kommt eine Warnung (`Layer.thin`).
 - **Export gesperrt**, sobald ein Modell nicht Düse 1 hat (`FDMGui._nozzle_problem`). Die Sperre fällt mit Schritt 4.
 
 ## Ziel

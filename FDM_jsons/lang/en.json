@@ -39,6 +39,7 @@
   "cmd.nozzle.tooltip": "Chooses the nozzle (filament and color) that prints the selected models",
   "nozzle.entry": "Nozzle {i}: {filament}",
   "msg.nozzle_missing": "{printer} only has {count} nozzle(s). Assign an existing nozzle to these models: {models}",
+  "msg.thin_part": "Nozzle {i}: from Z {z} mm on, parts are narrower than a wall and are not printed there.",
   "msg.nozzle_export": "The G-code cannot change nozzles yet. To export, assign nozzle 1 to all models of the plate.",
   "cmd.slice.menu": "Slice",
   "cmd.slice.tooltip": "Cuts the models of the build plate (selected, else active) into layers and shows the contours",

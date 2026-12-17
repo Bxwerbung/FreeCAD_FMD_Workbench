@@ -19,8 +19,8 @@ getestet ist der Ablauf an einem Würfel.
 
 ## Plan G (`docs/plans/G_nozzle_per_body.md`)
 
-Düse und Farbe je Körper, G-Code mit Düsenwechsel. Schritte 1 und 2 sind fertig, 3 bis 5 offen. Der Wechselablauf
-des Creator 5 Pro ist geklärt und steht im Plan. Nächster Schritt: Slicer nach Düse trennen.
+Düse und Farbe je Körper, G-Code mit Düsenwechsel. Schritte 1 bis 3 sind fertig, 4 und 5 offen. Der Wechselablauf
+des Creator 5 Pro ist geklärt und steht im Plan. Nächster Schritt: G-Code mit Düsenwechsel (4a).
 
 ## Bool-Ansicht
 
@@ -45,5 +45,7 @@ Punkte 1–5 und 7 sind eingebaut.
 
 ## Sonstiges
 
+- Der G-Code ist bei manchen Modellen (Brücke, Kugel) nicht bei jedem Lauf gleich, er wechselt zwischen zwei Fassungen. Das war
+  schon vor Plan G so. Beim Vergleichen alt/neu deshalb mehrmals rechnen.
 - `tests/data/tessellate_origin_face.brep` ist eine Textdatei. Git meldet LF → CRLF. Falls sie nach einem Checkout nicht mehr lesbar ist, eine `.gitattributes` mit `*.brep -text` anlegen.
 - `FDM_jsons/printer.json` und `filaments.json` werden auch von der Oberfläche geschrieben (Einstellungsfenster). Vor einem Commit prüfen, ob die Änderungen gewollt sind.
