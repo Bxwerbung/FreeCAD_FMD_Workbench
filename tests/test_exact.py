@@ -67,6 +67,22 @@ try:
 finally:
     FreeCAD.closeDocument(doc.Name)
 
+# cone (each layer differs): the voxel pre-filter skips the booleans of covered layers, same result
+doc, plate = shapes_plate("FDMExactCone", Part.makeCone(10, 6, 10))
+try:
+    import FDMOctree
+    base = FDMSlicer.cut_walls(FDMSlicer.cut_layers(plate, process), process)
+    t, b = process.strength.top_shell_layers, process.strength.bottom_shell_layers
+    plain = FDMSlicer.split_infill_exact(FDMPipeline._copy_layers(base), t, b)
+    rasters = FDMOctree.Rasters(base, process.quality.line_width / 2)
+    fast = FDMSlicer.split_infill_exact(FDMPipeline._copy_layers(base), t, b, rasters=rasters)
+    assert sum(l.sparse is l.inner for l in fast) > sum(l.sparse is l.inner for l in plain) + 10
+    for p, f in zip(plain, fast):
+        for kind in ("solid", "sparse", "top"):
+            assert abs(area(getattr(p, kind)) - area(getattr(f, kind))) < 1e-6, (kind, p.z)
+finally:
+    FreeCAD.closeDocument(doc.Name)
+
 # mushroom: the cap's first layer overhangs all around (exact ring 314 - 28 = 286 mm²), no bridge
 doc, plate = shapes_plate("FDMExactMushroom", Part.makeCylinder(3, 4), Part.makeCylinder(10, 2, V(0, 0, 4)))
 try:

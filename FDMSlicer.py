@@ -305,15 +305,18 @@ def cut_walls(layers, process):
 
 def cut_analyse(layers, process, voxel=True):
     """Skins and overhangs/bridges: from the voxel rasters (voxel, fast) or exact with Area booleans."""
+    import FDMOctree
     if not voxel:
+        # voxels only as a pre-filter: layers they show fully covered need no Area boolean
+        rasters = FDMOctree.Rasters(layers, process.quality.line_width / 2,
+                                    keep=process.strength.top_shell_layers + process.strength.bottom_shell_layers + 4)
         with _Progress("progress.skins", len(layers)) as bar:
             split_infill_exact(layers, process.strength.top_shell_layers, process.strength.bottom_shell_layers,
-                               bar.tick)
+                               bar.tick, rasters)
         with _Progress("progress.overhangs", len(layers)) as bar:
             find_overhangs_exact(layers, process.support.support_threshold_angle, process.quality.line_width,
                                  bar.tick)
         return layers
-    import FDMOctree
     # voxels of half a line width: finer than anything the nozzle can print separately
     rasters = FDMOctree.Rasters(layers, process.quality.line_width / 2,
                                 keep=process.strength.top_shell_layers + process.strength.bottom_shell_layers + 4)
@@ -462,10 +465,16 @@ def _close_rings(a, b, tol=SAME_CONTOUR):
     return True
 
 
-def split_infill_exact(layers, top_layers, bottom_layers, tick=_none):
+def split_infill_exact(layers, top_layers, bottom_layers, tick=_none, rasters=None):
     """split_infill without voxels: the neighbour layers' regions intersected with Area booleans.
     Exact at the contours, but up to top_layers + bottom_layers Area operations per layer (slow);
-    neighbours with the same contours are skipped, so straight parts of a model cost almost nothing."""
+    neighbours with the same contours are skipped, so straight parts of a model cost almost nothing.
+    rasters (FDMOctree.Rasters) skip the booleans of layers whose inner area only touches cells that are
+    strictly inside every neighbour: then the neighbours cover all of it (no skin, no top).
+    shortcut: the contour raster samples every half cell, so a neighbour cutting a cell corner by
+    < a quarter cell (0.05 mm) can be missed; below SAME_CONTOUR, refine the sampling if that ever matters."""
+    import numpy as np
+    import FDMOctree
     def neighbour(j, z):  # outline made on first use: layers whose neighbours are all the same never need one
         return _at(outline(layers, j), z) if 0 <= j < len(layers) else None
 
@@ -479,17 +488,26 @@ def split_infill_exact(layers, top_layers, bottom_layers, tick=_none):
         layer.sparse = layer.solid = layer.top = None
         if layer.inner is None:
             continue
+        window = [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]
+        others = [j for j in window + [i + 1] if not same(i, j)]
+        if others and rasters is not None and rasters.grid is not None:
+            # every cell inner touches; discretized, as the offset's arcs bulge beyond their end points
+            rings = [np.array([(v.x, v.y) for v in w.discretize(Deflection=0.01)]) for w in layer.inner.Wires]
+            cells = FDMOctree.rasterize(None, rasters.grid, rings)
+            if not any((cells & ~rasters.get(j)[1]).any() for j in others):
+                layer.sparse = layer.inner
+                continue
         z = layer.z - layer.height / 2  # Area only combines coplanar shapes
         covered = layer.inner
-        for j in [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]:
-            if same(i, j):
+        for j in window:
+            if j not in others:
                 continue
             covered = boolean(covered, neighbour(j, z), AREA_INTERSECTION, clean=False)
             if covered is None:
                 break
         layer.sparse = covered if covered is layer.inner else _faces(covered)
         layer.solid = None if covered is layer.inner else boolean(layer.inner, covered, AREA_DIFFERENCE)
-        if not same(i, i + 1):
+        if i + 1 in others:
             layer.top = boolean(layer.inner, neighbour(i + 1, z), AREA_DIFFERENCE)
     return layers
 
