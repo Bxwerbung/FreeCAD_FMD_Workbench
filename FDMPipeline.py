@@ -1,8 +1,9 @@
 """Slicer stages with a cache per build plate. No GUI.
 
-Fine stages: layers -> walls -> cut -> edit -> infill -> support -> paths -> gcode. "cut" makes skins, overhangs and
-bridges, "edit" applies the region overrides of the plate and ends the Boolean pattern view, "paths" ends the sliced view (skirt/brim, ironing); each stage adds to a copy of the
-layers of the stage before, so every cached stage keeps its own state.
+Fine stages: layers -> pattern -> edit -> walls -> infill -> support -> paths -> gcode. "pattern" splits every layer
+into regions (inner area, skins, overhangs, bridges), "edit" applies the region overrides of the plate and ends the
+Boolean pattern view, "walls" makes the wall loops of the (edited) pattern, "paths" ends the sliced view (skirt/brim,
+ironing); each stage adds to a copy of the layers of the stage before, so every cached stage keeps its own state.
 settings = (printer, process, filament), as FDMGui._slice_settings returns them. A run with other settings than
 the cached ones drops only the stages from the earliest one a changed field affects (FIELD_STAGE).
 shortcut: results only live in RAM, a reopened document is sliced again; store them in the file if that gets slow.
@@ -10,7 +11,7 @@ shortcut: results only live in RAM, a reopened document is sliced again; store t
 import copy
 import dataclasses
 
-STAGES = ["layers", "walls", "cut", "edit", "infill", "support", "paths", "gcode"]
+STAGES = ["layers", "pattern", "edit", "walls", "infill", "support", "paths", "gcode"]
 VIEW_ENDS = ["edit", "paths", "gcode"]  # last stage of each stage view; manual Slice runs to the next of them
 results = {}  # plate.Name -> {stage: result}; gcode: text, the others: list of FDMSlicer.Layer
 _used = {}    # plate.Name -> settings the cached results were made with
@@ -18,11 +19,11 @@ voxel = True  # skins and overhangs on the voxel raster (fast) or exact (FDMSlic
 _used_voxel = {}  # plate.Name -> voxel the cached results were made with
 listeners = []  # callables run after the cache changed (toolbar stage bar)
 _edit_used = {}  # plate.Name -> region overrides the cached "edit" stage was made with
-_before_edit = {}  # plate.Name -> (overrides, infill, support results) from before the last override change
+_before_edit = {}  # plate.Name -> {"overrides", "walls", "infill", "support"} from before the last override change
 
 # process field -> first stage it changes; fields not listed use their section's entry in SECTION_STAGE
-FIELD_STAGE = {"wall_loops": "walls", "top_shell_layers": "cut", "bottom_shell_layers": "cut",
-               "support_threshold_angle": "cut", "seam_position": "gcode", "ironing_type": "paths"}
+FIELD_STAGE = {"wall_loops": "pattern", "top_shell_layers": "pattern", "bottom_shell_layers": "pattern",
+               "support_threshold_angle": "pattern", "seam_position": "gcode", "ironing_type": "paths"}
 SECTION_STAGE = {"quality": "layers", "strength": "infill", "speed": "gcode", "support": "support",
                  "multimaterial": "gcode", "others": "paths"}
 
@@ -76,24 +77,27 @@ def _override_changes(plate):
     kept = _before_edit.get(plate.Name)
     if kept is None:
         return None
-    old, new = kept[0], _edit_used[plate.Name]
+    old, new = kept["overrides"], _edit_used[plate.Name]
     changed = [o for o in old if o not in new] + [o for o in new if o not in old]
     overhang = any(o["from"] in FDMSlicer.OVERHANG_KINDS or o.get("kind") in FDMSlicer.OVERHANG_KINDS
                    for o in changed)
     return {o["layer"] for o in changed}, overhang
 
 
-def _infill(plate, settings, before):
-    """Infill; after a region override change only the layers it touches, the others keep their paths."""
-    import FDMSlicer
-    layers, changes = _copy_layers(before), _override_changes(plate)
-    if changes is None:
-        return FDMSlicer.path_infill(layers, settings[1])
-    old = _before_edit[plate.Name][1]
-    for i, layer in enumerate(layers):
-        if i not in changes[0]:
-            layer.paths = list(old[i].paths)
-    return FDMSlicer.path_infill(layers, settings[1], only=changes[0])
+def _partly(name, field, stage):
+    """Stage that after a region override change only redoes the layers it touches; the others keep field
+    from the stage's result before the change."""
+    def run(plate, settings, before):
+        import FDMSlicer
+        layers, changes = _copy_layers(before), _override_changes(plate)
+        if changes is None:
+            return getattr(FDMSlicer, name)(layers, settings[1])
+        old = _before_edit[plate.Name][stage]
+        for i, layer in enumerate(layers):
+            if i not in changes[0]:
+                setattr(layer, field, list(getattr(old[i], field)))
+        return getattr(FDMSlicer, name)(layers, settings[1], only=changes[0])
+    return run
 
 
 def _support(plate, settings, before):
@@ -102,22 +106,22 @@ def _support(plate, settings, before):
     import FDMSlicer
     layers, changes = _copy_layers(before), _override_changes(plate)
     kept = _before_edit.get(plate.Name)
-    if changes is None or changes[1] or kept[2] is None:
+    if changes is None or changes[1] or kept["support"] is None:
         return FDMSlicer.path_support(layers, settings[1])
-    infill, support = kept[1], kept[2]
+    infill, support = kept["infill"], kept["support"]
     for layer, a, b in zip(layers, infill, support):
         layer.support = b.support
         layer.paths += b.paths[len(a.paths):]  # what the support stage added after the infill
     return layers
 
 
-def _cut(plate, settings, before):
+def _pattern(plate, settings, before):
     import FDMSlicer
-    return FDMSlicer.cut_analyse(_copy_layers(before), settings[1], voxel)
+    return FDMSlicer.cut_analyse(FDMSlicer.cut_inner(_copy_layers(before), settings[1]), settings[1], voxel)
 
 
-_RUN = {"layers": _layers, "walls": _slicer("cut_walls"), "cut": _cut, "edit": _edit,
-        "infill": _infill, "support": _support, "paths": _slicer("path_extras"),
+_RUN = {"layers": _layers, "pattern": _pattern, "edit": _edit, "walls": _partly("cut_walls", "walls", "walls"),
+        "infill": _partly("path_infill", "paths", "infill"), "support": _support, "paths": _slicer("path_extras"),
         "gcode": _gcode}
 
 
@@ -142,7 +146,7 @@ def run(plate, upto, settings):
     """Result of stage upto; earlier stages are computed only when not cached with the same settings."""
     changed = first_changed(_used.get(plate.Name), settings)
     if _used_voxel.get(plate.Name, voxel) != voxel:  # the other analysis: contours and walls stay
-        changed = min(changed or "cut", "cut", key=STAGES.index)
+        changed = min(changed or "pattern", "pattern", key=STAGES.index)
     if changed is not None:
         invalidate(plate, changed)
     _used[plate.Name] = copy.deepcopy(settings)
@@ -195,9 +199,10 @@ def invalidate(plate=None, from_stage=None):
         _before_edit.pop(plate.Name, None)
     else:
         done = results.get(plate.Name, {})
-        if from_stage == "edit":  # a region override: keep infill and support to reuse unchanged layers
+        if from_stage == "edit":  # a region override: keep walls, infill and support to reuse unchanged layers
             if "infill" in done and plate.Name in _edit_used:
-                _before_edit[plate.Name] = (_edit_used[plate.Name], done["infill"], done.get("support"))
+                _before_edit[plate.Name] = {"overrides": _edit_used[plate.Name], "walls": done["walls"],
+                                            "infill": done["infill"], "support": done.get("support")}
         elif STAGES.index(from_stage) <= STAGES.index("support"):
             _before_edit.pop(plate.Name, None)
         for stage in STAGES[STAGES.index(from_stage):]:

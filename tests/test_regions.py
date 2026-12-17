@@ -40,12 +40,12 @@ try:
     sparse_paths = [k for _, k in FDMPipeline.run(plate, "paths", settings)[25].paths]
     assert "solid_infill" not in sparse_paths and "sparse_infill" in sparse_paths
 
-    # sparse -> solid: the edit stage moves the region, cut stays, infill becomes solid
+    # sparse -> solid: the edit stage moves the region, the pattern stays, infill becomes solid
     FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "solid"}])
-    assert "cut" in FDMPipeline.results[plate.Name] and "edit" not in FDMPipeline.results[plate.Name]
+    assert "pattern" in FDMPipeline.results[plate.Name] and "edit" not in FDMPipeline.results[plate.Name]
     edited = FDMPipeline.run(plate, "edit", settings)[25]
     assert edited.sparse is None and edited.solid is not None
-    assert FDMPipeline.results[plate.Name]["cut"][25].sparse is not None  # cut layers untouched
+    assert FDMPipeline.results[plate.Name]["pattern"][25].sparse is not None  # pattern layers untouched
     kinds = {k for _, k in FDMPipeline.run(plate, "paths", settings)[25].paths}
     assert kinds == {"solid_infill"}, kinds
 

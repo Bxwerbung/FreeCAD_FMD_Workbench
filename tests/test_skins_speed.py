@@ -30,7 +30,7 @@ try:
 
     process = Process()
     top, bottom = process.strength.top_shell_layers, process.strength.bottom_shell_layers
-    layers = FDMSlicer.cut_walls(FDMSlicer.cut_layers(plate, process), process)
+    layers = FDMSlicer.cut_inner(FDMSlicer.cut_layers(plate, process), process)
     n = len(layers)
 
     t = time.time()

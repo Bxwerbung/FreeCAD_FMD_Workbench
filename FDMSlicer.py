@@ -38,7 +38,7 @@ class Layer:
     top: object = None  # part of inner with nothing above it: the visible top surface (ironing)
     pre: list = field(default_factory=list)  # (wire, kind) printed before the walls: skirt, brim (stage 7)
     custom: list = field(default_factory=list)  # (face, density %, pattern): sparse regions with own settings
-    same: int = None  # index of an earlier layer with the same contours whose walls this one reuses (cut_walls)
+    same: int = None  # index of an earlier layer with the same contours whose inner and walls this one reuses
     outline: object = None  # region(wires), built once by outline() for the later stages; None = not built yet
 
 
@@ -195,11 +195,26 @@ def _area(shape):
     return area
 
 
-def make_walls(layer, wall_loops, line_width):
-    """Fill layer.walls with wall_loops inward loops at line_width and layer.inner with the rest.
-    The first loop runs half a line width inside the contour, so the printed line ends on the contour."""
+def make_inner(layer, wall_loops, line_width):
+    """layer.inner: what wall_loops walls at line_width leave free inside the contours (pattern stage)."""
     if not layer.wires or wall_loops < 1:
         layer.inner = region(layer.wires)
+        return layer
+    import Part
+    import Path
+    area = Path.Area(Fill=1)
+    area.add(Part.Compound(layer.wires))
+    layer.inner = _faces(area.makeOffset(offset=-line_width * wall_loops))
+    return layer
+
+
+def make_walls(layer, wall_loops, line_width, inner=True):
+    """Fill layer.walls with wall_loops inward loops at line_width and (inner) layer.inner with the rest.
+    The first loop runs half a line width inside the contour, so the printed line ends on the contour."""
+    if not layer.wires or wall_loops < 1:
+        layer.walls = []
+        if inner:
+            layer.inner = region(layer.wires)
         return layer
     import numpy as np
     import Part
@@ -222,8 +237,8 @@ def make_walls(layer, wall_loops, line_width):
         dist = np.hypot(*(a + t[:, None] * d - p).T).min()
         layer.walls[min(wall_loops - 1, max(0, round(dist / line_width - 0.5)))].append(wire)
     layer.walls = [loop for loop in layer.walls if loop]  # thin parts: inner loops may vanish
-    rest = area.makeOffset(offset=-line_width * wall_loops)  # boundary of what the walls leave free
-    layer.inner = _faces(rest)
+    if inner:
+        layer.inner = _faces(area.makeOffset(offset=-line_width * wall_loops))  # what the walls leave free
     return layer
 
 
@@ -296,12 +311,12 @@ def _shift(below, layer):
     return FreeCAD.Vector(0, 0, (layer.z - layer.height / 2) - (below.z - below.height / 2))
 
 
-def cut_walls(layers, process):
-    """Walls of all layers; a layer with the same contours (within SAME_CONTOUR) as the one its predecessor
-    took its walls from reuses them, shifted up: a prismatic part computes its walls once.
+def cut_inner(layers, process):
+    """Inner area of all layers (pattern stage); a layer with the same contours (within SAME_CONTOUR) as the
+    one its predecessor took its inner area from reuses it, shifted up: a prismatic part computes it once.
     Compared with that source layer, not the one below, so a slow taper cannot drift away step by step."""
     widths = _widths(layers, process)
-    with _Progress("progress.walls", len(layers)) as bar:
+    with _Progress("progress.inner", len(layers)) as bar:
         for i, (layer, width) in enumerate(zip(layers, widths)):
             bar.tick()
             layer.same = None
@@ -310,12 +325,27 @@ def cut_walls(layers, process):
                 source = layers[j]
                 if widths[j] == width and layer.rings and len(layer.rings) == len(source.rings) \
                         and _close_rings(layer.rings, source.rings) and _close_rings(source.rings, layer.rings):
-                    shift = _shift(source, layer)
-                    layer.walls = [[w.translated(shift) for w in loop] for loop in source.walls]
-                    layer.inner = None if source.inner is None else source.inner.translated(shift)
+                    layer.inner = None if source.inner is None else source.inner.translated(_shift(source, layer))
                     layer.same = j
                     continue
-            make_walls(layer, process.strength.wall_loops, width)
+            make_inner(layer, process.strength.wall_loops, width)
+    return layers
+
+
+def cut_walls(layers, process, only=None):
+    """Wall loops of all layers (only: of these layer indices, the others keep theirs), after the pattern is
+    edited; a layer with the same contours (cut_inner) takes its source's loops shifted up."""
+    widths = _widths(layers, process)
+    with _Progress("progress.walls", len(layers)) as bar:
+        for i, (layer, width) in enumerate(zip(layers, widths)):
+            bar.tick()
+            if only is not None and i not in only:
+                continue
+            if layer.same is not None:
+                source = layers[layer.same]
+                layer.walls = [[w.translated(_shift(source, layer)) for w in loop] for loop in source.walls]
+                continue
+            make_walls(layer, process.strength.wall_loops, width, inner=False)
     return layers
 
 
@@ -347,9 +377,9 @@ def cut_analyse(layers, process, voxel=True):
 
 
 def cut_stage(plate, process, voxel=True):
-    """Contours, walls, skins and overhangs/bridges of all layers ("Boolean pattern" view).
-    Walls are made here because split_infill needs layer.inner; the sliced view shows them."""
-    return cut_analyse(cut_walls(cut_layers(plate, process), process), process, voxel)
+    """Contours and pattern of all layers: inner area, skins and overhangs/bridges ("Boolean pattern" view).
+    The wall loops follow in path_stage, after the pattern may have been edited."""
+    return cut_analyse(cut_inner(cut_layers(plate, process), process), process, voxel)
 
 
 def _plain(layer):
@@ -391,8 +421,8 @@ def path_extras(layers, process):
 
 
 def path_stage(layers, process):
-    """Infill, support, skirt/brim and ironing on the layers of cut_stage; changes them in place."""
-    return path_extras(path_support(path_infill(layers, process), process), process)
+    """Walls, infill, support, skirt/brim and ironing on the layers of cut_stage; changes them in place."""
+    return path_extras(path_support(path_infill(cut_walls(layers, process), process), process), process)
 
 
 # --- stage 4: skins and infill ---
@@ -437,7 +467,7 @@ def split_infill(layers, top_layers, bottom_layers, rasters, tick=_none):
             continue
         window = [i + k for k in range(1, top_layers + 1)] + [i - k for k in range(1, bottom_layers + 1)]
         if all(0 <= j < len(layers) and root[j] == root[i] for j in window + [i + 1]):
-            layer.sparse = layer.inner  # the neighbours have the same contours (cut_walls): no skin, no top
+            layer.sparse = layer.inner  # the neighbours have the same contours (cut_inner): no skin, no top
             continue
         z = layer.z - layer.height / 2
         own = rasters.get(i)[1]

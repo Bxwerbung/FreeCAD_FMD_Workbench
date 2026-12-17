@@ -293,8 +293,8 @@ def _slice_settings():
 PARAMS = "User parameter:BaseApp/Preferences/Mod/FDM"
 MODES = ["auto", "manual"]
 VIEW_STAGES = {"cut": "edit", "sliced": "paths", "gcode": "gcode"}  # view -> last FDMPipeline stage it shows
-# fine stage -> view that shows it; layers/walls/cut have no paths yet beyond the walls, the cut view fits them
-STAGE_VIEW = {"layers": "cut", "walls": "cut", "cut": "cut", "edit": "cut", "infill": "sliced", "support": "sliced",
+# fine stage -> view that shows it; layers/pattern/edit have no paths yet, the cut view fits them
+STAGE_VIEW = {"layers": "cut", "pattern": "cut", "edit": "cut", "walls": "sliced", "infill": "sliced", "support": "sliced",
               "paths": "sliced", "gcode": "gcode"}
 _boxes = {}  # "View"/"Mode" -> QComboBox in the FDM toolbar
 _box_actions = []  # toolbar actions of the boxes, removed again on Deactivated
@@ -486,7 +486,7 @@ class FDMExportGcodeCommand:
         if not path:
             return
         gcode = FDMPipeline.run(plate, "gcode", _slice_settings())  # reuses the stages already computed
-        layers = FDMPipeline.results[plate.Name]["cut"]
+        layers = FDMPipeline.results[plate.Name]["layers"]
         with open(path, "w", encoding="ascii") as f:
             f.write(gcode)
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.gcode_saved", path=path, layers=len(layers)) + "\n")

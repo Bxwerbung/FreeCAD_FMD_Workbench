@@ -71,7 +71,7 @@ finally:
 doc, plate = shapes_plate("FDMExactCone", Part.makeCone(10, 6, 10))
 try:
     import FDMOctree
-    base = FDMSlicer.cut_walls(FDMSlicer.cut_layers(plate, process), process)
+    base = FDMSlicer.cut_inner(FDMSlicer.cut_layers(plate, process), process)
     t, b = process.strength.top_shell_layers, process.strength.bottom_shell_layers
     plain = FDMSlicer.split_infill_exact(FDMPipeline._copy_layers(base), t, b)
     rasters = FDMOctree.Rasters(base, process.quality.line_width / 2)
@@ -94,16 +94,16 @@ try:
 finally:
     FreeCAD.closeDocument(doc.Name)
 
-# the pipeline: switching voxel mode redoes from "cut" on, contours and walls stay
+# the pipeline: switching voxel mode redoes from "pattern" on, the contours stay
 doc, plate = shapes_plate("FDMExactPipeline", Part.makeBox(10, 10, 4))
 try:
     settings = (Printer(), Process(), Filament())
     FDMPipeline.voxel = True
     FDMPipeline.run(plate, "paths", settings)
-    walls = FDMPipeline.results[plate.Name]["walls"]
+    contours = FDMPipeline.results[plate.Name]["layers"]
     FDMPipeline.voxel = False
-    FDMPipeline.run(plate, "cut", settings)
-    assert FDMPipeline.results[plate.Name]["walls"] is walls and "paths" not in FDMPipeline.results[plate.Name]
+    FDMPipeline.run(plate, "pattern", settings)
+    assert FDMPipeline.results[plate.Name]["layers"] is contours and "walls" not in FDMPipeline.results[plate.Name]
 finally:
     FDMPipeline.voxel = True
     FDMPipeline.invalidate()

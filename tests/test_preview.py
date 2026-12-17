@@ -44,7 +44,7 @@ try:
     FDMJob.add_model(plate, box)
     doc.recompute()
     settings = (Printer(), Process(), Filament())
-    for view, stage in (("cut", "cut"), ("sliced", "paths"), ("gcode", "gcode")):
+    for view, stage in (("cut", "edit"), ("sliced", "paths"), ("gcode", "gcode")):
         nodes = FDMPlate._layer_nodes(view, FDMPipeline.run(plate, stage, settings), 0.42, (0, 0))
         assert len(nodes) == 50 and all(n.getNumChildren() > 0 for n in nodes), (view, len(nodes))
 
@@ -54,7 +54,7 @@ try:
         coords, faceset = node.getChild(1), node.getChild(2)
         return {round(coords.point[k][2], 6) for k in faceset.coordIndex if k >= 0}
 
-    for layer in FDMPipeline.run(plate, "cut", settings):
+    for layer in FDMPipeline.run(plate, "edit", settings):
         for kind, face, _ in FDMSlicer.layer_regions(layer):
             assert drawn_z(FDMPlate._faces_node([face], (1, 1, 1))) == {round(layer.z - layer.height / 2, 6)}, kind
     stray = Part.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
@@ -70,7 +70,7 @@ try:
     FDMPlate.Gui = SimpleNamespace(ActiveDocument=SimpleNamespace(
         ActiveView=SimpleNamespace(getSceneGraph=lambda: scene)))
     try:
-        cut = FDMPipeline.run(plate, "cut", settings)
+        cut = FDMPipeline.run(plate, "edit", settings)
         FDMPlate.show_view("cut", cut, 0.42)
         first, z = FDMPlate.layer_nodes, list(FDMPlate.layer_z)
         FDMPlate.show_view("gcode", FDMPipeline.run(plate, "gcode", settings), 0.42)

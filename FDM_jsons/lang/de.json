@@ -43,6 +43,7 @@
   "msg.gcode_saved": "G-Code gespeichert: {path} ({layers} Schichten)",
   "progress.slicing": "Slicen: {stage}",
   "progress.layers": "Schichten schneiden",
+  "progress.inner": "Innenflächen",
   "progress.walls": "Wände",
   "progress.skins": "Deck- und Bodenschichten",
   "progress.overhangs": "Überhänge und Brücken",

@@ -138,7 +138,7 @@ try:
     assert all(abs(w.BoundBox.ZMin - (layers[20].z - layers[20].height / 2)) < 1e-6 for w, k in layers[20].paths)
     # the two stages one after the other give the same layers and paths as slice_process
     cut = FDMSlicer.cut_stage(FDMJob.plates(job)[0], process)
-    assert len(cut) == 50 and all(l.paths == [] and len(l.walls) == 2 for l in cut)
+    assert len(cut) == 50 and all(l.paths == [] and l.walls == [] and l.inner is not None for l in cut)
     staged = FDMSlicer.path_stage(cut, process)
     assert [len(l.paths) for l in staged] == [len(l.paths) for l in layers]
     assert [len(l.pre) for l in staged] == [len(l.pre) for l in layers]
@@ -153,7 +153,8 @@ try:
     cone.Shape = Part.makeCone(10, 9.5, 10)
     doc.recompute()
     FDMJob.add_model(FDMJob.plates(job)[0], cone)
-    layers = FDMSlicer.cut_walls(FDMSlicer.cut_layers(FDMJob.plates(job)[0], process), process)
+    layers = FDMSlicer.cut_walls(FDMSlicer.cut_inner(FDMSlicer.cut_layers(FDMJob.plates(job)[0], process),
+                                                     process), process)
     assert any(l.same is not None for l in layers) and sum(l.same is None for l in layers) > 5
     width = process.quality.line_width
     for l in layers:

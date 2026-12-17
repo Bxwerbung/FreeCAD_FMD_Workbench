@@ -14,7 +14,7 @@ from fdm_models.process import Process
 
 # count how often each stage really runs
 calls = []
-FINE = ["cut_layers", "cut_walls", "cut_analyse", "path_infill", "path_support", "path_extras"]
+FINE = ["cut_layers", "cut_inner", "cut_analyse", "cut_walls", "path_infill", "path_support", "path_extras"]
 for name in FINE:
     def counted(*args, _f=getattr(FDMSlicer, name), _n=name, **kw):
         calls.append(_n)
@@ -32,23 +32,24 @@ try:
     settings = (Printer(), Process(), Filament())
 
     # only up to the stage asked for
-    cut = FDMPipeline.run(plate, "cut", settings)
-    assert calls == FINE[:3] and set(FDMPipeline.results[plate.Name]) == {"layers", "walls", "cut"}, calls
-    assert len(cut) == 50 and all(l.paths == [] for l in cut)
+    cut = FDMPipeline.run(plate, "pattern", settings)
+    assert calls == FINE[:3] and set(FDMPipeline.results[plate.Name]) == {"layers", "pattern"}, calls
+    assert len(cut) == 50 and all(l.paths == [] and l.walls == [] and l.inner is not None for l in cut)
 
-    # next stages reuse the cache: cut is not computed again, the cut layers stay without paths
+    # next stages reuse the cache: the pattern is not computed again, its layers stay without walls and paths
     assert FDMPipeline.next_stage(plate, settings) == "edit"  # one fine stage
+    assert FDMPipeline.next_stage(plate, settings) == "walls"
     assert FDMPipeline.next_stage(plate, settings) == "infill"
-    assert calls == FINE[:4], calls
+    assert calls == FINE[:5], calls
     assert FDMPipeline.next_stage(plate, settings, FDMPipeline.VIEW_ENDS) == "paths"  # up to the next view
     assert FDMPipeline.next_stage(plate, settings, FDMPipeline.VIEW_ENDS) == "gcode"
     assert calls == FINE, calls
     assert FDMPipeline.last_done(plate, "paths") == "paths"
-    assert all(l.paths == [] and l.pre == [] for l in cut)
+    assert all(l.paths == [] and l.pre == [] and l.walls == [] for l in cut)
     assert any(l.paths for l in FDMPipeline.results[plate.Name]["paths"])
     gcode = FDMPipeline.run(plate, "gcode", settings)
     assert gcode.startswith("; generated") and ";LAYER:49" in gcode
-    assert FDMPipeline.next_stage(plate, settings) == "gcode" and len(calls) == 6  # all done: nothing runs
+    assert FDMPipeline.next_stage(plate, settings) == "gcode" and len(calls) == 7  # all done: nothing runs
 
     # a changed setting redoes only the stages from the first one it affects
     import copy
@@ -57,7 +58,7 @@ try:
     assert FDMPipeline.first_changed(settings, denser) == "infill"
     del calls[:]
     FDMPipeline.run(plate, "gcode", denser)
-    assert calls == FINE[3:], calls  # layers, walls and cut are kept
+    assert calls == FINE[4:], calls  # contours, pattern and walls are kept
     fast = copy.deepcopy(denser)
     fast[1].speed.outer_wall_speed = 30
     del calls[:]
@@ -65,13 +66,13 @@ try:
     assert calls == [] and FDMPipeline.first_changed(denser, fast) == "gcode"
     loops = copy.deepcopy(fast)
     loops[1].strength.wall_loops = 3
-    assert FDMPipeline.first_changed(fast, loops) == "walls"
+    assert FDMPipeline.first_changed(fast, loops) == "pattern"  # the inner area depends on it
     # stage bar: index of the last computed view (0 model, 1 Bool, 2 sliced, 3 export); listeners hear each change
     heard = []
     FDMPipeline.listeners.append(lambda: heard.append(FDMPipeline.computed_view(plate)))
     assert FDMPipeline.computed_view(plate) == 3 and FDMPipeline.computed_view(None) == 0
     FDMPipeline.invalidate(plate, "support")
-    assert set(FDMPipeline.results[plate.Name]) == {"layers", "walls", "cut", "edit", "infill"}
+    assert set(FDMPipeline.results[plate.Name]) == {"layers", "pattern", "edit", "walls", "infill"}
     FDMPipeline.invalidate(plate, "edit")  # a region override in the Bool view drops sliced and export
     FDMPipeline.run(plate, "edit", fast)
     assert heard == [1, 0, 1], heard
@@ -81,13 +82,13 @@ try:
     FDMPipeline.invalidate(plate)
     assert plate.Name not in FDMPipeline.results
     FDMPipeline.run(plate, "paths", settings)
-    assert calls[-6:] == FINE, calls
+    assert calls[-7:] == FINE, calls
     FDMPipeline.invalidate()
     assert FDMPipeline.results == {}
 
     # a region override redoes the infill of its layer only and keeps the support; same G-code as a full run
     FDMPipeline.run(plate, "gcode", settings)
-    b = FDMPipeline.results[plate.Name]["cut"][25].sparse.BoundBox
+    b = FDMPipeline.results[plate.Name]["pattern"][25].sparse.BoundBox
     FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [b.Center.x, b.Center.y], "from": "sparse",
                                          "density": 40}])
     FDMPipeline.invalidate(plate, "edit")
@@ -96,7 +97,7 @@ try:
     FDMSlicer.make_infill, made = (lambda layer, i, *a: seen.append(i) or made(layer, i, *a)), FDMSlicer.make_infill
     part = FDMPipeline.run(plate, "gcode", settings)
     FDMSlicer.make_infill = made
-    assert calls == ["path_infill", "path_extras"] and seen == [25], (calls, seen)
+    assert calls == ["cut_walls", "path_infill", "path_extras"] and seen == [25], (calls, seen)
     FDMPipeline.invalidate(plate)
     assert FDMPipeline.run(plate, "gcode", settings) == part
     FDMJob.set_region_overrides(plate, [])
@@ -104,7 +105,7 @@ try:
 
     # a change of the original model reaches the plate through its link
     FDMPipeline.install_observer()
-    FDMPipeline.results[plate.Name] = {"cut": []}
+    FDMPipeline.results[plate.Name] = {"pattern": []}
     FDMJob.models_folder(plate).Group[0].Visibility = False  # the views hide the models: keep the results
     assert plate.Name in FDMPipeline.results
     box.Length = 20
