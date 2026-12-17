@@ -65,6 +65,8 @@
   "stagebar.sliced": "sliced",
   "stagebar.gcode": "export",
   "stagebar.tooltip": "Ansicht der aktiven Platte; hellblau = gerechnet, dunkelblau = angezeigt",
+  "color.kind": "Farbe: Wegart",
+  "color.nozzle": "Farbe: Düse",
   "mode.auto": "Auto",
   "mode.manual": "Manuell",
   "msg.slice_first": "{plate}: noch nicht gerechnet, erst slicen",

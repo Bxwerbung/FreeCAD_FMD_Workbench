@@ -315,6 +315,20 @@ def _color_models():
     if _color_observer is not None:  # the workbench may have been left meanwhile
         import FDMPlate
         FDMPlate.color_models([n.color for n in _printer().nozzles])
+        _recolor_view()
+
+
+def _recolor_view():
+    """Draw the shown stage view again when the nozzle colors changed; only what is already computed."""
+    import FDMPipeline
+    import FDMPlate
+    colors = view_colors()
+    if colors is None or FDMPlate.shown_colors in (None, tuple(colors)):
+        return
+    plate = _plate()
+    stage = VIEW_STAGES.get(setting("View"))
+    if plate is not None and stage in FDMPipeline.results.get(plate.Name, {}):
+        show_stage_view()
 
 
 def install_model_colors():
@@ -427,21 +441,22 @@ def _slice_settings():
 # --- toolbar: stage view and auto/manual mode ---
 PARAMS = "User parameter:BaseApp/Preferences/Mod/FDM"
 MODES = ["auto", "manual"]
+COLORS = ["kind", "nozzle"]  # what the colors of the stage views show
 VIEW_STAGES = {"cut": "edit", "sliced": "paths", "gcode": "gcode"}  # view -> last FDMPipeline stage it shows
 # fine stage -> view that shows it; layers/pattern/edit have no paths yet, the cut view fits them
 STAGE_VIEW = {"layers": "cut", "pattern": "cut", "edit": "cut", "walls": "sliced", "infill": "sliced", "support": "sliced",
               "paths": "sliced", "gcode": "gcode"}
-_boxes = {}  # "View"/"Mode" -> QComboBox in the FDM toolbar
+_boxes = {}  # "View"/"Mode"/"Color" -> QComboBox in the FDM toolbar
 _box_actions = []  # toolbar actions of the boxes, removed again on Deactivated
 
 
 def _choices():
     import FDMPlate
-    return {"View": FDMPlate.VIEWS, "Mode": MODES}
+    return {"View": FDMPlate.VIEWS, "Mode": MODES, "Color": COLORS}
 
 
 def setting(key):
-    """Stored choice of the toolbar box key ("View", "Mode")."""
+    """Stored choice of the toolbar box key ("View", "Mode", "Color")."""
     values = _choices()[key]
     value = FreeCAD.ParamGet(PARAMS).GetString(key, values[0])
     return value if value in values else values[0]
@@ -449,12 +464,17 @@ def setting(key):
 
 def _chosen(key, index):
     FreeCAD.ParamGet(PARAMS).SetString(key, _choices()[key][index])
-    if key == "View":
+    if key in ("View", "Color"):
         show_stage_view()
 
 
+def view_colors():
+    """Nozzle colors for FDMPlate.show_view, None when the views show the kinds of paths."""
+    return [n.color for n in _printer().nozzles] if setting("Color") == "nozzle" else None
+
+
 def install_toolbar_boxes():
-    """View and mode boxes at the end of the FDM toolbar."""
+    """View, mode and color boxes at the end of the FDM toolbar."""
     from PySide import QtWidgets
     bar = Gui.getMainWindow().findChild(QtWidgets.QToolBar, "FDM")
     if bar is None or _boxes:
@@ -464,7 +484,7 @@ def install_toolbar_boxes():
     _boxes["View"] = stages
     _box_actions.append((bar, bar.addWidget(stages)))
     FDMPipeline.listeners.append(stages.update)  # cache changed (sliced, invalidated): repaint the fill
-    for key, values in [("Mode", MODES)]:
+    for key, values in [("Mode", MODES), ("Color", COLORS)]:
         box = QtWidgets.QComboBox()
         # shortcut: texts are set once, a language change shows them after the next workbench switch
         box.addItems([tr(f"{key.lower()}.{v}") for v in values])
@@ -601,7 +621,7 @@ def show_stage_view():
     result = FDMPipeline.results.get(plate.Name, {}).get(stage)
     if result is None and problem is None:
         FreeCAD.Console.PrintMessage("FDM: " + tr("msg.slice_first", plate=plate.Label) + "\n")
-    FDMPlate.show_view(name, result, process.quality.line_width, FDMGcode.origin_offset(printer))
+    FDMPlate.show_view(name, result, process.quality.line_width, FDMGcode.origin_offset(printer), view_colors())
     FDMSliders.show(name, [f"{i + 1}   {z:.2f}" for i, z in enumerate(FDMPlate.layer_z)], process)
     if name == "cut" and result is not None:
         FDMRegions.show(plate)

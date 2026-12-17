@@ -65,6 +65,8 @@
   "stagebar.sliced": "sliced",
   "stagebar.gcode": "export",
   "stagebar.tooltip": "View of the active plate; light blue = computed, dark blue = shown",
+  "color.kind": "Color: path type",
+  "color.nozzle": "Color: nozzle",
   "mode.auto": "Auto",
   "mode.manual": "Manual",
   "msg.slice_first": "{plate}: not computed yet, slice first",

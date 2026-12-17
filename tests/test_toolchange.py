@@ -114,7 +114,42 @@ for i, layer in enumerate(layers):
             assert FDMTower.PURGE_VOLUME <= volume < 1.5 * FDMTower.PURGE_VOLUME, volume
 read = FDMGcode.read_gcode(gcode)
 assert len(read) == 20 and all(any(p[0] == "prime_tower" for p in paths) for paths in read)
+for layer, paths in zip(layers, read):  # the preview knows the nozzle of every path
+    order = [p[4] for p in paths if p[0] != "travel"]
+    assert [n for k, n in enumerate(order) if k == 0 or order[k - 1] != n] == layer.tools, order
 assert abs(max(p[2] for p in read[5] if p[0] != "travel") - layers[5].z) < 1e-6
+
+# views colored by nozzle: every path in the color of the nozzle that prints it, the same in all views
+import FDMPlate
+from pivy import coin
+
+
+def colors_of(node):
+    """Colors of the meshes in a layer node: {(r, g, b): number of points}."""
+    out = {}
+    for k in range(node.getNumChildren()):
+        mesh = node.getChild(k)
+        if mesh.getNumChildren() == 3 and mesh.getChild(0).isOfType(coin.SoMaterial.getClassTypeId()):
+            color = tuple(round(c, 2) for c in mesh.getChild(0).diffuseColor[0].getValue())
+            out[color] = out.get(color, 0) + mesh.getChild(1).point.getNum()
+    return out
+
+
+RED, BLUE, BAND = (1, 0, 0), (0, 0, 1), FDMPlate.CUT_COLORS["wall"]
+assert set(colors_of(FDMPlate._sliced_layer(layers[5], 0.42))) > {FDMPlate.KIND_COLORS["outer_wall"]}
+FDMPlate.shown_colors = ("#FF0000", "#0000FF")
+try:
+    assert set(colors_of(FDMPlate._sliced_layer(layers[5], 0.42))) == {RED, BLUE}
+    travel = FDMPlate.KIND_COLORS["travel"]
+    assert {RED, BLUE} <= set(colors_of(FDMPlate._gcode_layer(read[5], 0.2, (128, 128)))) <= {RED, BLUE, travel}
+    assert {label for label, _, _ in FDMPlate.print_moves(layers[5], process, False)} == {1, 2}
+    bands = colors_of(FDMPlate._cut_layer(layers[5], 5))
+    assert {RED, BLUE} <= set(bands) and BAND not in bands, bands
+    FDMPlate.shown_colors = ("#FF0000",)  # a nozzle the printer does not have: grey, no error
+    assert set(colors_of(FDMPlate._sliced_layer(layers[5], 0.42))) == {RED, travel}
+finally:
+    FDMPlate.shown_colors = None
+assert BAND in colors_of(FDMPlate._cut_layer(layers[5], 5))
 
 # long breaks: the waiting nozzle gets cooler and is hot again in time (big parts, many seconds per layer)
 big = [(Part.makeBox(60, 60, 1), 1), (Part.makeBox(60, 60, 1, V(60, 0, 0)), 2)]

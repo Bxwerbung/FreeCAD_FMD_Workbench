@@ -385,9 +385,9 @@ def _header(w, layers, printer, filaments):
 
 
 def read_gcode(text):
-    """Toolpaths of G-code made by make_gcode, per layer: [(kind, width, z, [(x, y), ...])].
-    kind "travel" for moves without extrusion; coordinates as in the file (printer coordinates)."""
-    layers, kind, width, z, pos = [], "travel", 0.4, 0.0, None
+    """Toolpaths of G-code made by make_gcode, per layer: [(kind, width, z, [(x, y), ...], nozzle)].
+    kind "travel" for moves without extrusion; coordinates as in the file (printer coordinates); nozzle from 1."""
+    layers, kind, width, z, pos, nozzle = [], "travel", 0.4, 0.0, None, 1
     for line in text.splitlines():
         if line.startswith(";LAYER:"):
             layers.append([])
@@ -395,6 +395,8 @@ def read_gcode(text):
             kind = line[6:]
         elif line.startswith(";WIDTH:"):
             width = float(line[7:])
+        elif line[:1] == "T" and line[1:].isdigit():
+            nozzle = int(line[1:]) + 1
         elif line.startswith(("G0 ", "G1 ")) and layers:
             words = {w[0]: float(w[1:]) for w in line.split(";")[0].split()[1:]}
             z = words.get("Z", z)
@@ -403,8 +405,9 @@ def read_gcode(text):
             new = (words["X"], words["Y"])
             move = kind if words.get("E", 0) > 0 else "travel"
             path = layers[-1][-1] if layers[-1] else None
-            if path is None or path[0] != move or path[3][-1] != pos or path[2] != z:
-                path = (move, width, z, [pos or new])
+            if path is None or path[0] != move or path[3][-1] != pos or path[2] != z \
+                    or path[4] != nozzle:
+                path = (move, width, z, [pos or new], nozzle)
                 layers[-1].append(path)
             path[3].append(new)
             pos = new

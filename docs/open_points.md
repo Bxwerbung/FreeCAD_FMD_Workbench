@@ -19,7 +19,7 @@ getestet ist der Ablauf an einem Würfel.
 
 ## Plan G (`docs/plans/G_nozzle_per_body.md`)
 
-Düse und Farbe je Körper, G-Code mit Düsenwechsel. Schritte 1 bis 4 sind fertig, Schritt 5 (Ansicht nach Düse) ist offen. Der Wechselablauf
+Düse und Farbe je Körper, G-Code mit Düsenwechsel. Alle 5 Schritte sind fertig. Der Wechselablauf
 des Creator 5 Pro ist geklärt und steht im Plan.
 
 Vor dem ersten echten Einsatz:

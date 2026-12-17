@@ -1,6 +1,6 @@
 # G – Düse je Körper (mehrfarbig drucken)
 
-Status: Schritte 1 bis 4 umgesetzt, 5 offen. Am Drucker noch nicht getestet. Stand 2026-12-17.
+Status: Alle 5 Schritte umgesetzt. Am Drucker noch nicht getestet. Stand 2026-12-17.
 
 **Schritt 4 ist durchgeplant**, die Fragen zum Wechselbefehl sind geklärt (siehe „Wechselablauf des Creator 5 Pro“).
 
@@ -23,6 +23,9 @@ Status: Schritte 1 bis 4 umgesetzt, 5 offen. Am Drucker noch nicht getestet. Sta
   - Passt der Turm nicht auf die Platte, bricht Slicen mit Meldung ab (`FDMSlicer.SliceError`).
   - Beim Export warnt die Oberfläche, wenn sich die Betttemperaturen um mehr als 10 °C unterscheiden.
 - Die Exportsperre ist weg.
+- **Schritt 5:** Auswahl „Farbe: Wegart / Düse“ in der Toolbar (`FDMGui.view_colors`, `FDMPlate.shown_colors`) für
+  Boolisch (nur Wandbänder), Sliced, G-Code und den Weg-Schieber. Umschalten und neue Düsenfarben zeichnen nur neu,
+  sie rechnen nichts.
 
 ## Ziel
 Jeder Körper auf der Druckplatte bekommt eine Düse. Daraus folgen Filament und Farbe. Der G-Code wechselt die Düse

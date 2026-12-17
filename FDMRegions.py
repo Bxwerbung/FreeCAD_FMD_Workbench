@@ -252,7 +252,7 @@ def sketch_opened(sketch):
     FDMJob.hide_sources()
     FDMPlate.show_plate()
     layers = FDMPipeline.results[plate.Name][stage]
-    FDMPlate.show_view("cut", layers)
+    FDMPlate.show_view("cut", layers, colors=FDMGui.view_colors())
     for link in FDMPlate._links():  # they would cover the sketch; the next show_view brings them back
         link.ViewObject.Visibility = False
     FDMPlate.set_layer_range(0, sum(layer.z <= sketch.ZTo.Value + 1e-6 for layer in layers) - 1)

@@ -89,7 +89,7 @@ printer.origin = "center"
 read = FDMGcode.read_gcode(FDMGcode.make_gcode(layers, process, printer, Filament()))
 walls = [p for p in read[1] if p[0] in ("inner_wall", "outer_wall")]
 assert [p[0] for p in walls] == ["inner_wall", "outer_wall"], [p[0] for p in walls]
-for _, _, _, points in walls:
+for _, _, _, points, _ in walls:
     assert points[0] != points[-1] and max(x for x, _ in points) <= 4 - w / 2 + 2e-3, points
 full = [p for p in read[2] if p[0] == "outer_wall"]
 assert full[0][3][0] == full[0][3][-1]  # the layer above keeps its closed loop
