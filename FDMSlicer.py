@@ -78,6 +78,31 @@ def world_mesh(link):
                                   AngularDeflection=MESH_ANGLE)
 
 
+FACE_OUT = 0.1  # mm a face_body sticks out of its model, so no slivers of the model's color stay on the surface
+
+
+def face_body(face, depth):
+    """Closed mesh of the layer under a (placed) face, depth mm into the model: the triangles of the face moved along
+    the normals of their corners. Not makeOffsetShape: that fails on spheres, so on every rounded corner."""
+    import MeshPart
+    import numpy as np
+    points, triangles = MeshPart.meshFromShape(Shape=face, LinearDeflection=MESH_DEFLECTION,
+                                               AngularDeflection=MESH_ANGLE).Topology
+    p, t = np.array([tuple(v) for v in points]), np.array(triangles)
+    across = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+    normals = np.zeros_like(p)
+    for k in range(3):
+        np.add.at(normals, t[:, k], across)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    edges = {(a, b) for tri in t.tolist() for a, b in zip(tri, tri[1:] + tri[:1])}
+    rim = [(a, b) for a, b in edges if (b, a) not in edges]
+    n = len(p)  # corners 0..n-1 outside, n..2n-1 inside
+    facets = np.array(t.tolist() + (t[:, ::-1] + n).tolist()
+                      + [f for a, b in rim for f in ((b, a, a + n), (b, a + n, b + n))])
+    corners = np.vstack([p + FACE_OUT * normals, p - depth * normals])
+    return Mesh.Mesh(corners[facets].reshape(-1, 3).tolist())
+
+
 def _simplify(xy, tol):
     """Douglas-Peucker on an open polyline (n, 2): keeps the points needed to stay within tol."""
     import numpy as np
@@ -346,6 +371,7 @@ def slice_plate(plate, quality, tick=_none):
     if not links:
         return []
     nozzles = [FDMJob.nozzle(link) for link in links]
+    faces = [_face_bodies(link) for link in links]
     bodies = [world_mesh(link) for link in links]
     mesh = Mesh.Mesh()
     for body in bodies:
@@ -358,12 +384,34 @@ def slice_plate(plate, quality, tick=_none):
     # one crossSections call for all planes (Benchy: 1 s instead of 18 s for 240 single calls)
     mids = [top - height / 2 for top, height in zip(tops, heights)]
     planes = [((0, 0, z), (0, 0, 1)) for z in mids]
-    if len(set(nozzles)) > 1:
-        cuts = [body.crossSections(planes, 1e-6, True) for body in bodies]
+    if len(set(nozzles)) > 1 or any(faces):
+        def cut_all(body):
+            return body, body.crossSections(planes, 1e-6, True)
+
+        models = [(n, cut_all(body), [(m, cut_all(b), name) for m, b, name in own])
+                  for n, body, own in zip(nozzles, bodies, faces)]
+        printed = set()  # names of the colored faces found in some layer
         for i, (top, height, z) in enumerate(zip(tops, heights, mids)):
             tick()
-            layers.append(_layer_of_parts(top, height, min(nozzles), [
-                (n, contours(body, z, cut[i])[0]) for n, body, cut in zip(nozzles, bodies, cuts)]))
+            regions = []
+            for n, (body, cut), own in models:
+                model = region(contours(body, z, cut[i])[0])
+                regions.append((n, model))
+                by_nozzle = {}
+                for m, (b, c), name in own:
+                    under = region(contours(b, z, c[i])[0])
+                    if under is not None:
+                        by_nozzle.setdefault(m, []).append((under, name))
+                for m, found in by_nozzle.items():
+                    color = _face_region([under for under, _ in found], model)
+                    regions.append((m, color))
+                    printed |= {name for under, name in found if name not in printed
+                                and boolean(under, color, AREA_INTERSECTION) is not None}
+            layers.append(_layer_of_parts(top, height, min(nozzles), regions))
+        missing = [name for own in faces for _, _, name in own if name not in printed]
+        if missing:
+            from FDMi18n import tr
+            FreeCAD.Console.PrintWarning("FDM: " + tr("msg.thin_face", faces=", ".join(missing)) + "\n")
         return layers
     cuts = mesh.crossSections(planes, 1e-6, True)
     for top, height, z, cut in zip(tops, heights, mids, cuts):
@@ -378,18 +426,55 @@ def slice_plate(plate, quality, tick=_none):
 PART_GAP = 0.025
 
 
+def _face_bodies(link):
+    """[(nozzle, face_body, name for messages)] of the faces of a model that another nozzle prints."""
+    # looked up here too: the original may have changed right before
+    wanted = [f for f in FDMJob.located_faces(link) if f["nozzle"] != FDMJob.nozzle(link)]
+    lost = sum("lost" in f for f in wanted)
+    if lost:
+        from FDMi18n import tr
+        FreeCAD.Console.PrintWarning("FDM: " + tr("msg.faces_lost", model=link.Label, count=lost) + "\n")
+    return [(f["nozzle"], face_body(FDMJob.face_shape(link, f["face"]), link.FaceDepth.Value), f"{link.Label} {f['face']}")
+            for f in wanted if "lost" not in f]
+
+
+FACE_MIN = 0.5  # mm; strips of a colored face narrower than this stay with the model: no wall would fit in
+
+
+def _face_region(colors, model):
+    """Area inside model of the regions colors (faces of one nozzle) without strips narrower than FACE_MIN, they
+    would become holes in the print; corners stay sharp. Joined first: neighbours may be wide enough together."""
+    color = None
+    for c in colors:
+        color = boolean(color, _grown(c, CUT_OVER, clean=False), AREA_UNION)
+    color = boolean(color, model, AREA_INTERSECTION)
+    wide = _grown(color, -FACE_MIN / 2)
+    return boolean(_grown(wide, FACE_MIN), color, AREA_INTERSECTION)
+
+
+# mm a part is grown before it is cut out of another: with edges exactly on each other Path.Area sometimes returns
+# a hole touching the border and fills it again. Far below PART_GAP, so the two still count as touching.
+CUT_OVER = 0.002
+
+
+def _boxes_meet(a, b):
+    """Bounding boxes of two regions (or wires) of one layer overlap in XY. Not BoundBox.intersect: it also compares Z, and
+    flat boxes at the same height miss each other by a rounding error."""
+    a, b = a.BoundBox, b.BoundBox
+    return a.XMin < b.XMax and b.XMin < a.XMax and a.YMin < b.YMax and b.YMin < a.YMax
+
+
 def _layer_of_parts(top, height, nozzle, bodies):
-    """Layer of a plate with several nozzles; bodies: [(nozzle, contour wires)] in the order of the models folder.
+    """Layer of a plate with several nozzles; bodies: [(nozzle, region or None)] in the order of the models folder.
     Where bodies of different nozzles overlap, the later one gets the area."""
     z = top - height / 2
     regions = {}
-    for n, wires in bodies:
-        face = region(wires)
+    for n, face in bodies:
         if face is None:
             continue
         for other in [m for m in regions if m != n]:
-            if regions[other] is not None and regions[other].BoundBox.intersect(face.BoundBox):
-                regions[other] = boolean(regions[other], face, AREA_DIFFERENCE)
+            if regions[other] is not None and _boxes_meet(regions[other], face):
+                regions[other] = boolean(regions[other], _grown(face, CUT_OVER, clean=False), AREA_DIFFERENCE)
         regions[n] = boolean(regions.get(n), face, AREA_UNION)
     layer = Layer(top, height, nozzle=nozzle)
     for n in sorted(regions):
@@ -548,7 +633,7 @@ def _clip_walls(layer, width):
         kept = []
         for wire in loop:
             face = _at(grown, wire.BoundBox.ZMin)
-            if not wire.BoundBox.intersect(face.BoundBox):
+            if not _boxes_meet(wire, face):
                 kept.append(wire)
                 continue
             rest = wire.cut(face)  # OCC keeps the arcs; Path.Area would treat the loop as a filled polygon

@@ -275,6 +275,145 @@ def nozzle(link):
     return getattr(link, "Nozzle", 1)
 
 
+FACE_DEPTH = 0.92  # mm; how deep a colored face goes into the model at first: two lines of 0.46 mm
+
+
+def face_nozzles(link):
+    """Faces of a model printed by another nozzle (Plan H): list of dicts with "face" (see face_shape), "nozzle" and how
+    to find the face again after a change of the original: "point" on it, "normal" there (both in the coordinates of
+    the model without link.Placement) and "area"; "lost": no such face any more. Meshes have no faces."""
+    import json
+    if hasattr(link.LinkedObject, "Mesh"):
+        return []
+    return json.loads(getattr(link, "FaceNozzles", "") or "[]")
+
+
+def set_face_nozzle(link, face, number, point=None):
+    """Print face of a model down to link.FaceDepth with nozzle number; None: like the model again. point: on the
+    face, without link.Placement (default: some point inside it)."""
+    import json
+    if "FaceNozzles" not in link.PropertiesList:
+        link.addProperty("App::PropertyString", "FaceNozzles", "FDM", "Faces printed by another nozzle (JSON)")
+        link.setEditorMode("FaceNozzles", 2)  # hidden: edited by clicking faces
+        link.addProperty("App::PropertyLength", "FaceDepth", "FDM", "How deep the colored faces go into the model")
+        link.FaceDepth = FACE_DEPTH
+    faces = [f for f in face_nozzles(link) if f["face"] != face]
+    if number is not None:
+        faces.append(_face_entry(link, face, number, point))
+    link.FaceNozzles = json.dumps(faces)
+
+
+def _face_entry(link, face, number, point=None):
+    shape = face_shape(link, face)
+    if point is None:
+        points, triangles = shape.tessellate(0.1)
+        a, b, c = max(([points[k] for k in t] for t in triangles), key=lambda t: (t[1] - t[0]).cross(t[2] - t[0]).Length)
+        point = link.Placement.inverse().multVec(_nearest(shape, (a + b + c) / 3)[1])
+    normal = _normal(shape, link.Placement.multVec(FreeCAD.Vector(*point)))
+    return {"face": face, "nozzle": number, "point": list(point), "area": shape.Area,
+            "normal": normal and list(link.Placement.Rotation.inverted().multVec(normal))}
+
+
+def _nearest(face, point):
+    """(distance, nearest point on face) of a point."""
+    import Part
+    distance, points, _ = face.distToShape(Part.Vertex(point))
+    return distance, points[0][0]
+
+
+def _normal(face, point):
+    """Outward direction of face at a point on it; None where it has none (tip of a cone)."""
+    try:
+        return face.normalAt(*face.Surface.parameter(point))
+    except Exception:
+        return None
+
+
+FACE_SAME = 0.05  # mm; a stored point this close to a face lies on it
+FACE_DIRECTION = 0.99  # cosine between the old and the new direction of a face that count as the same (8 degrees)
+
+
+def located_faces(link):
+    """face_nozzles with the names the faces have now. The original may have changed and FreeCAD numbers faces anew
+    then. The face is the one through the stored point, facing the same way. If there is none (the part got higher, a
+    hole was drilled right there): the nearest one facing the same way and of similar size, marked "moved" as that is
+    a guess. Else the entry is marked "lost"."""
+    import Part
+    out = []
+    for entry in face_nozzles(link):
+        entry.pop("lost", None)
+        child, _, _ = entry["face"].rpartition(".")
+        child += "." if child else ""
+        try:
+            faces = {f"{child}Face{i}": f for i, f in enumerate(Part.getShape(link, child).Faces, start=1)}
+        except Exception:  # the part of the assembly is gone
+            faces = {}
+        if "area" not in entry:  # from before this search existed: only the name is known
+            out.append(entry if entry["face"] in faces else {**entry, "lost": True})
+            continue
+        point = link.Placement.multVec(FreeCAD.Vector(*entry["point"]))
+        normal = entry["normal"] and link.Placement.Rotation.multVec(FreeCAD.Vector(*entry["normal"]))
+        best = None
+        for face in sorted(faces, key=lambda f: f != entry["face"]):  # the old name first: mostly nothing changed
+            similar = 0.5 < faces[face].Area / entry["area"] < 2
+            distance, on_face = _nearest(faces[face], point)
+            if best is not None and distance >= best[0]:
+                continue
+            here = _normal(faces[face], on_face)
+            if normal and here and normal.dot(here) < FACE_DIRECTION:
+                continue
+            if distance > FACE_SAME and not similar:
+                continue
+            best = distance, face
+            if distance <= FACE_SAME:
+                break
+        if best is None:
+            out.append({**entry, "lost": True})
+        elif best[0] > FACE_SAME:
+            out.append({**_face_entry(link, best[1], entry["nozzle"]), "moved": True})
+        else:
+            area = faces[best[1]].Area
+            out.append({**entry, "face": best[1], "area": entry["area"] if abs(area - entry["area"]) < 1e-3 else area})
+    return out
+
+
+def update_faces(link):
+    """Store the names the colored faces have now; returns the numbers of the nozzles of faces that were found again
+    only by guess and of those that are gone since the last call."""
+    import json
+    old, new = face_nozzles(link), located_faces(link)
+    moved = [f["nozzle"] for f in new if f.pop("moved", False)]
+    lost = [b["nozzle"] for a, b in zip(old, new) if "lost" in b and "lost" not in a]
+    if new != old:
+        link.FaceNozzles = json.dumps(new)
+    return moved, lost
+
+
+def face_shape(link, face):
+    """Face of a model ("Face6", in an App::Part "Child.Face6") as placed on the plate."""
+    import Part
+    return Part.getShape(link, face, needSubElement=True)
+
+
+def picked_face(link, sub, point):
+    """(name for set_face_nozzle, point on the face) of the face clicked on a model, else None (edge, corner, mesh,
+    tree). sub: the sub-name the selection reports, point: clicked in the 3D view."""
+    path = sub.split(".")
+    if hasattr(link.LinkedObject, "Mesh") or not path[-1].startswith("Face"):
+        return None
+    if link.Name in path:
+        path = path[path.index(link.Name) + 1:]
+    # a single object (also a Body) counts by its own shape: naming a feature in it would miss later features
+    face = path[-1] if link.LinkedObject.isDerivedFrom("Part::Feature") else ".".join(path)
+    _, nearest = _nearest(face_shape(link, face), FreeCAD.Vector(*point))  # the click hits the display mesh
+    return face, link.Placement.inverse().multVec(nearest)
+
+
+def nozzles_used(link):
+    """Numbers of all nozzles that print a model: its own and those of its colored faces."""
+    return {nozzle(link)} | {f["nozzle"] for f in face_nozzles(link) if "lost" not in f}
+
+
 def plate_links(plate):
     """Model links on plate that still have their original."""
     return [o for o in models_folder(plate).Group if getattr(o, "LinkedObject", None) is not None]

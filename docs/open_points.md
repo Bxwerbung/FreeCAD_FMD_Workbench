@@ -29,6 +29,11 @@ Vor dem ersten echten Einsatz:
 3. **Temperatur ab der zweiten Schicht.** Filamente kennen nur die der ersten Schicht, Flashforge druckt PLA danach
    5 °C heißer.
 
+## Plan H (`docs/plans/H_color_faces.md`)
+
+Einzelne Flächen einfärben. Alle Schritte sind fertig. Noch nicht geprüft: Druck und Rechenzeit beim Slicen mit
+vielen eingefärbten Flächen.
+
 ## Bool-Ansicht
 
 Die drei alten Punkte (langsamer Aufbau, „Leer“ grau, fehlende Dreiecke) sind erledigt: Alle Flächen zeichnet

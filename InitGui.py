@@ -11,8 +11,8 @@ class FDM(Workbench):
     ToolTip = "FDM-Werkbank"
 
     def Initialize(self):
-        self.appendToolbar("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Nozzle", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "FDM_Settings", "MeineWerkbank_Hallo"])
-        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "MeineWerkbank_Hallo", "Separator", "FDM_Nozzle", "FDM_Move", "FDM_AutoDrop", "FDM_Center", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess", "FDM_Settings"])
+        self.appendToolbar("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Nozzle", "FDM_ColorFace", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "FDM_Settings", "MeineWerkbank_Hallo"])
+        self.appendMenu("FDM", ["FDM_NewJob", "FDM_AddPlate", "FDM_AddModel", "FDM_ImportModel", "FDM_Slice", "FDM_NextStage", "FDM_ExportGcode", "MeineWerkbank_Hallo", "Separator", "FDM_Nozzle", "FDM_ColorFace", "FDM_Move", "FDM_AutoDrop", "FDM_Center", "Separator", "FDM_ShowPrinterPresets", "FDM_ShowProcess", "FDM_Settings"])
 
     def Activated(self):
         import FDMPlate

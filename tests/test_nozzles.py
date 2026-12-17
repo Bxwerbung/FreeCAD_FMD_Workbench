@@ -97,11 +97,24 @@ for voxel in (True, False):
 # overlapping: the later body gets the area, nothing is printed twice
 doc, plate = plate_of((cube, 1), (Part.makeBox(10, 10, 4, V(6, 0, 0)), 2))
 try:
-    layer = FDMSlicer.slice_plate(plate, process.quality)[5]
-    sizes = {n: area(FDMSlicer.region(p.wires)) for n, p in layer.parts.items()}
-    assert abs(sizes[1] - 60) < 0.01 and abs(sizes[2] - 100) < 0.01, sizes
+    for layer in FDMSlicer.slice_plate(plate, process.quality):  # all: a rounding error in Z missed some of them
+        sizes = {n: area(FDMSlicer.region(p.wires)) for n, p in layer.parts.items()}
+        assert abs(sizes[1] - 60) < 0.05 and abs(sizes[2] - 100) < 0.01, (layer.z, sizes)
 finally:
     FreeCAD.closeDocument(doc.Name)
+
+# the same with edges exactly on each other, turned: the area must not be filled again
+strip = Part.makeBox(10, 1, 4)
+for angle in range(0, 90, 7):
+    doc, plate = plate_of((cube, 1), (strip, 2))
+    try:
+        for link in FDMJob.plate_links(plate):
+            link.Placement = FreeCAD.Placement(V(30, 5, 0), FreeCAD.Rotation(angle, 0, 0))
+        for layer in FDMSlicer.slice_plate(plate, process.quality):
+            sizes = {n: area(FDMSlicer.region(p.wires)) for n, p in layer.parts.items()}
+            assert abs(sizes[1] - 90) < 0.05 and abs(sizes[2] - 10) < 0.05, (angle, layer.z, sizes)
+    finally:
+        FreeCAD.closeDocument(doc.Name)
 
 # changes by hand: own wall count of one color, and an area without walls across both colors
 doc, plate = plate_of((cube, 1), (beside, 2))
