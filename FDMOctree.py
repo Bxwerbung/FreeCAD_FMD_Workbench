@@ -145,7 +145,7 @@ def mask_loops(mask):
             ends = out[cur]
             if prev is not None and len(ends) > 1:
                 d = (cur[0] - prev[0], cur[1] - prev[1])
-                # where two cells touch only at a corner, turn left: keeps the two loops apart
+                # where cells touch only at a corner, turn left; the loops still share that point (_apart)
                 order = [(-d[1], d[0]), d, (d[1], -d[0])]
                 ends.sort(key=lambda e: order.index((e[0] - cur[0], e[1] - cur[1])))
             nxt = ends.pop(0)
@@ -155,13 +155,57 @@ def mask_loops(mask):
             if cur == start:
                 break
             loop.append(cur)
-        # keep only corners
-        pts = np.array(loop)
-        before = pts - np.roll(pts, 1, axis=0)
-        after = np.roll(pts, -1, axis=0) - pts
-        corner = (before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0]) != 0
-        loops.append(pts[corner])
+        for part in _split_loop(loop):
+            # keep only corners
+            pts = np.array(part)
+            before = pts - np.roll(pts, 1, axis=0)
+            after = np.roll(pts, -1, axis=0) - pts
+            corner = (before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0]) != 0
+            loops.append(pts[corner])
     return loops
+
+
+PINCH = 0.005  # mm; corners several loops share are cut off this far (Path.Area: < 0.002 mm still wrong)
+
+
+def _apart(loops, pinch):
+    """Loops as float arrays; at a lattice point that several loops pass (cells or holes touching only at a
+    corner) each loop's corner is cut off pinch (in cells) along both edges. Path.Area gets loops that touch
+    in a point wrong (fills holes, drops cells), also when they are closer than about 1e-4 mm; apart, it is
+    exact up to pinch² / 2 a cut."""
+    from collections import Counter
+    count = Counter(map(tuple, (p for loop in loops for p in loop)))
+    out = []
+    for loop in loops:
+        loop = loop.astype(float)
+        if any(count[tuple(p)] > 1 for p in loop):
+            before, after = np.roll(loop, 1, axis=0), np.roll(loop, -1, axis=0)
+            pts = []
+            for p, a, b in zip(loop, before, after):
+                if count[tuple(p)] > 1:
+                    pts += [p + pinch * (a - p) / np.hypot(*(a - p)), p + pinch * (b - p) / np.hypot(*(b - p))]
+                else:
+                    pts.append(p)
+            loop = np.array(pts)
+        out.append(loop)
+    return out
+
+
+def _split_loop(loop):
+    """A loop that passes a lattice point twice (a hole touching the outer boundary at a corner) as
+    separate loops; Path.Area fills the hole of such a self-touching wire, at random."""
+    parts, stack, seen = [], [], {}
+    for p in loop:
+        if p in seen:
+            i = seen[p]
+            parts.append(stack[i:])  # closed from p back to p
+            for q in stack[i + 1:]:
+                del seen[q]
+            del stack[i + 1:]
+        else:
+            seen[p] = len(stack)
+            stack.append(p)
+    return parts + [stack]
 
 
 def mask_to_region(mask, grid, z, row0=0, col0=0):
@@ -189,7 +233,7 @@ def mask_wires(mask, grid, z, row0=0, col0=0, smooth=False):
     import Part
     from FDMSlicer import simplify_ring
     wires = []
-    for loop in mask_loops(mask):
+    for loop in _apart(mask_loops(mask), PINCH / grid.cell):
         if smooth:
             loop = simplify_ring(loop.astype(float), 1.0)  # in cells; 1 collapses 45° stairs to a line
             x, y = loop.T

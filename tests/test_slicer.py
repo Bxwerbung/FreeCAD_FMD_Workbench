@@ -367,10 +367,13 @@ m[1:11, 1:11] = True   # square ...
 m[3:9, 3:9] = False    # ... with a hole ...
 m[5:7, 5:7] = True     # ... and an island in the hole
 m[0, 0] = True         # cell touching the square only at a corner
-rnd = np.random.default_rng(1).random((12, 12)) > 0.5
-for mask in (m, rnd):
+hole_at_corner = np.array([[1, 1, 1], [1, 0, 1], [0, 1, 1]], bool)  # hole touches the outside at one corner
+diagonal = np.array([[1, 1, 0, 1], [1, 0, 1, 1]], bool)  # two islands touching at one corner
+randoms = [np.random.default_rng(seed).random((12, 12)) > 0.5 for seed in range(20)]  # Path.Area was wrong on most
+for mask in [m, hole_at_corner, diagonal] + randoms:
     reg = FDMOctree.mask_to_region(mask, g, 0.0)
-    assert abs(reg.Area - mask.sum() * 0.25) < 1e-6, (reg.Area, mask.sum() * 0.25)
+    # shared corners are cut off by PINCH (about 1e-5 mm² each); a lost or filled cell would be 0.25
+    assert abs(reg.Area - mask.sum() * 0.25) < 1e-3, (reg.Area, mask.sum() * 0.25)
 print("test_slicer mask regions: ok")
 
 # --- cut exactly through a flat face (a step at 8.5 mm, a layer middle): contours stay closed ---
