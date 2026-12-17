@@ -43,6 +43,7 @@ class Layer:
     wall: object = None  # _Lazy region(wires), shared by the stage copies: outline() and the islands whose
     # visible rim (outside inner) is the wall band of the cut view
     wall_counts: dict = field(default_factory=dict)  # island index in outline() -> own wall count (edit stage)
+    no_wall: object = None  # part of the wall band that gets no walls (edit stage, set_no_wall)
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -376,12 +377,40 @@ def cut_walls(layers, process, only=None):
                 continue
             if layer.wall_counts:
                 _island_walls(layers, i, process.strength.wall_loops, width)
-            elif layer.same is not None and not layers[layer.same].wall_counts:
+            elif layer.same is not None and layer.no_wall is None and not layers[layer.same].wall_counts \
+                    and layers[layer.same].no_wall is None:
                 source = layers[layer.same]
                 layer.walls = [[w.translated(_shift(source, layer)) for w in loop] for loop in source.walls]
             else:
                 make_walls(layer, process.strength.wall_loops, width, inner=False)
+            if layer.no_wall is not None:
+                _clip_walls(layer, width)
     return layers
+
+
+def _clip_walls(layer, width):
+    """Cut the wall loops where layer.no_wall is; what is left of a cut loop are open wires. The lines end half a
+    width before the area, so their round ends touch the infill there. Loops it does not reach stay as they are."""
+    import Part
+    grown = _grown(layer.no_wall, width / 2)
+    walls = []
+    for loop in layer.walls:
+        kept = []
+        for wire in loop:
+            face = _at(grown, wire.BoundBox.ZMin)
+            if not wire.BoundBox.intersect(face.BoundBox):
+                kept.append(wire)
+                continue
+            rest = wire.cut(face)  # OCC keeps the arcs; Path.Area would treat the loop as a filled polygon
+            if abs(rest.Length - wire.Length) < 1e-6:
+                kept.append(wire)
+                continue
+            pieces = [Part.Wire(edges) for edges in Part.sortEdges(rest.Edges)] if rest.Edges else []
+            kept += [w for w in pieces if w.Length >= width]  # shorter ones are only a blob
+        walls.append(kept)
+    while walls and not walls[-1]:
+        walls.pop()
+    layer.walls = walls  # an emptied outer loop keeps its place: walls[0] is the outer wall
 
 
 def _island_walls(layers, i, wall_loops, width):
@@ -400,6 +429,16 @@ def _island_walls(layers, i, wall_loops, width):
     layer.walls = walls
 
 
+def _cut_out(layer, face):
+    """Take face out of every infill region of layer."""
+    for kind in ("sparse", "solid", "top"):
+        setattr(layer, kind, boolean(getattr(layer, kind), face, AREA_DIFFERENCE))
+    layer.custom = [(f, d, p) for f, d, p in ((boolean(f, face, AREA_DIFFERENCE), d, p) for f, d, p in layer.custom)
+                    if f is not None]
+    layer.bridges = [(f, a) for f, a in ((boolean(f, face, AREA_DIFFERENCE), a) for f, a in layer.bridges)
+                     if f is not None]
+
+
 def set_wall_count(layers, i, point, n, width):
     """Island of layer i that contains point gets n walls: its inner area and the infill regions
     follow. What fewer walls leave free becomes solid infill; what more walls take is cut out of every region."""
@@ -414,15 +453,26 @@ def set_wall_count(layers, i, point, n, width):
     old_inner = boolean(layer.inner, island, AREA_INTERSECTION)
     taken, freed = boolean(old_inner, new_inner, AREA_DIFFERENCE), boolean(new_inner, old_inner, AREA_DIFFERENCE)
     if taken is not None:
-        for kind in ("sparse", "solid", "top"):
-            setattr(layer, kind, boolean(getattr(layer, kind), taken, AREA_DIFFERENCE))
-        layer.custom = [(f, d, p) for f, d, p in ((boolean(f, taken, AREA_DIFFERENCE), d, p) for f, d, p in layer.custom)
-                        if f is not None]
-        layer.bridges = [(f, a) for f, a in ((boolean(f, taken, AREA_DIFFERENCE), a) for f, a in layer.bridges)
-                         if f is not None]
+        _cut_out(layer, taken)
     layer.solid = boolean(layer.solid, freed, AREA_UNION)
     layer.inner = boolean(boolean(layer.inner, island, AREA_DIFFERENCE), new_inner, AREA_UNION)
     layer.wall_counts = {**layer.wall_counts, k: n}  # a new dict: the stage before keeps its own
+
+
+def set_no_wall(layers, i, face):
+    """The part of layer i's wall band inside face gets no walls and becomes solid infill; the rest of face is
+    ignored. Call it after set_wall_count, which takes the inner area for closed walls around the island."""
+    layer = layers[i]
+    island = outline(layers, i)
+    if island is None or face is None:
+        return
+    band = boolean(island, layer.inner, AREA_DIFFERENCE)
+    free = boolean(band, _at(face, island.BoundBox.ZMin), AREA_INTERSECTION)
+    if free is None:
+        return
+    layer.no_wall = boolean(layer.no_wall, free, AREA_UNION)
+    layer.solid = boolean(layer.solid, free, AREA_UNION)
+    layer.inner = boolean(layer.inner, free, AREA_UNION)
 
 
 def cut_analyse(layers, process, voxel=True):
@@ -788,17 +838,15 @@ def region_at(layer, x, y, kind):
 
 def apply_overrides(layers, overrides, process=None):
     """Change regions as the overrides say; each override is a dict with "layer", "point" [x, y], "from" (kind
-    clicked) and optional "kind", "density", "pattern", "angle", or "walls" (own wall count of the island of
+    clicked) and optional "to" (last layer, when it applies to more layers than "layer"), "kind", "density", "pattern", "angle", or "walls" (own wall count of the island of
     a clicked wall band; needs process for the line width). Changes the layers in place.
     shortcut: an override whose point no longer lies in a region of its kind (geometry changed) is skipped."""
     widths = _widths(layers, process) if process is not None else None
-    for o in overrides:
-        if not 0 <= o["layer"] < len(layers):
-            continue
-        layer = layers[o["layer"]]
+    for o, i in [(o, i) for o in overrides for i in override_layers(layers, o)]:
+        layer = layers[i]
         if o["from"] == "wall":
             if widths is not None and "walls" in o:
-                set_wall_count(layers, o["layer"], o["point"], o["walls"], widths[o["layer"]])
+                set_wall_count(layers, i, o["point"], o["walls"], widths[i])
             continue
         n = region_at(layer, o["point"][0], o["point"][1], o["from"])
         if n is None:
@@ -824,6 +872,56 @@ def apply_overrides(layers, overrides, process=None):
             setattr(layer, target, boolean(getattr(layer, target), face, AREA_UNION))
         # "none": an overhang left out, so no support grows under it; "empty": an infill region left unprinted
     return layers
+
+
+def override_layers(layers, o):
+    """Indices of the layers a region override ("layer" to "to") or a layer sketch ("z" [from, to]) applies to."""
+    if "z" in o:  # by the middle of the layer, so a range drawn for other layer heights still fits
+        return [i for i, layer in enumerate(layers) if o["z"][0] <= layer.z - layer.height / 2 <= o["z"][1]]
+    return range(max(0, o["layer"]), min(len(layers), o.get("to", o["layer"]) + 1))
+
+
+def apply_sketches(layers, sketches, process):
+    """Layer sketches (FDMJob.sketch_regions) on top of the region overrides, in place. "no_wall" goes first, so
+    the infill kinds can use the freed band; they only act inside the inner area, the walls stay closed there.
+    "overhang" adds an area that gets support, "none" takes the overhang (and its support) away."""
+    import Part
+    for s in sorted(sketches, key=lambda s: s["kind"] != "no_wall"):
+        shape = Part.Shape()
+        shape.importBrepFromString(s["brep"])
+        if shape.BoundBox.ZLength > 1e-6:
+            FreeCAD.Console.PrintWarning(f"FDM: layer sketch {s['sketch']} is tilted, skipped\n")
+            continue
+        profile = region(shape.Wires)
+        for i in override_layers(layers, s) if profile is not None else []:
+            layer, kind = layers[i], s["kind"]
+            face = _at(profile, layer.z - layer.height / 2)
+            if kind == "no_wall":
+                set_no_wall(layers, i, face)
+            elif kind == "overhang":
+                layer.overhang = boolean(layer.overhang, boolean(outline(layers, i), face, AREA_INTERSECTION), AREA_UNION)
+            elif kind == "none":
+                layer.overhang = boolean(layer.overhang, face, AREA_DIFFERENCE)
+            else:
+                _set_infill(layer, boolean(layer.inner, face, AREA_INTERSECTION), s, process.strength)
+    return layers
+
+
+def _set_infill(layer, part, s, strength):
+    """Make part (inside layer.inner) the infill kind of sketch s: sparse, solid, bridge or empty."""
+    if part is None:
+        return
+    top = layer.top
+    _cut_out(layer, part)
+    if s["kind"] == "solid":
+        layer.top = top  # still a smooth top surface to iron
+        layer.solid = boolean(layer.solid, part, AREA_UNION)
+    elif s["kind"] == "bridge":
+        layer.bridges.append((part, s["angle"]))
+    elif s["kind"] == "sparse" and abs(s["density"] - strength.sparse_infill_density) > 1e-6:
+        layer.custom.append((part, s["density"], strength.sparse_infill_pattern))
+    elif s["kind"] == "sparse":
+        layer.sparse = boolean(layer.sparse, part, AREA_UNION)
 
 
 # --- stage 6: support ---

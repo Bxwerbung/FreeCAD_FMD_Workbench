@@ -530,11 +530,31 @@ class _EditObserver:
             obj.Document.recompute()
 
 
+class _SketchObserver:
+    """Shows the cut view below a layer sketch while it is edited and applies the sketch once it is closed."""
+
+    def slotInEdit(self, vp):
+        if FDMJob.kind(getattr(vp, "Object", None)) == "Sketch":
+            import FDMRegions
+            FDMRegions.sketch_opened(vp.Object)
+
+    def slotResetEdit(self, vp):
+        obj = getattr(vp, "Object", None)
+        if FDMJob.kind(obj) == "Sketch":
+            from PySide import QtCore
+            import FDMRegions
+            QtCore.QTimer.singleShot(0, lambda: FDMRegions.sketch_closed(obj))  # after the Sketcher has cleaned up
+
+
 _edit_observer = None
+_sketch_observer = None
 
 
 def install_edit_observer():
-    global _edit_observer
+    global _edit_observer, _sketch_observer
+    if _sketch_observer is None:  # stays for good: editing a sketch leaves the FDM workbench before slotInEdit
+        _sketch_observer = _SketchObserver()
+        Gui.addDocumentObserver(_sketch_observer)
     if _edit_observer is None:
         _edit_observer = _EditObserver()
         Gui.addDocumentObserver(_edit_observer)

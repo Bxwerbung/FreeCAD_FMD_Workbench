@@ -5,26 +5,17 @@ liegen geblieben ist, mit dem Grund dafür.
 
 ## Plan F (`docs/plans/F_pattern_first_layer_sketches.md`)
 
-Schritt 1 ist fertig und in der Oberfläche angesehen:
-- neue Stufenfolge `layers → pattern → edit → walls → …`
-- graues Wandband
-- Wandanzahl je Insel
-- Scheiben-Ansicht
+Alle drei Schritte sind fertig. Entscheidungen und Bedienung stehen im Plan unter „Umgesetzt“.
 
-Commits: c3bd994, d4ff56f, 3b859df, 7823389, 6ad0223.
+Bewusst nicht gebaut:
+1. **Mehr Wände nur in einem Teil einer Insel.** Skizzen können Wände nur weglassen (`no_wall`). Mehr Wände gehen
+   je Insel über die Wandanzahl; örtlich verstärken geht mit einer Skizze der Art `solid`.
+2. **Skizzen wandern nicht mit dem Modell.** Sie liegen in Plattenkoordinaten. Nach dem Verschieben eines Modells
+   die `Placement` der Skizze anpassen.
+3. **Muster je Skizze.** Die Art `sparse` hat eine eigene Dichte, nimmt aber das Muster aus dem Prozess.
 
-Offen:
-1. **Schritt 2: Wände aus dem Wandbereich.**
-   - Heute gilt eine Wandanzahl immer für eine ganze Insel, damit die Schleifen geschlossen bleiben.
-   - Teile eines Bandes (z. B. nur eine Seite ohne Wand) erzeugen offene Wandstücke.
-   - Dafür müssen `FDMGcode.order_group` und `_seam_index` offene Stücke können; heute erwarten sie geschlossene Schleifen.
-2. **Schritt 3: Schicht-Skizzen.** Sketcher je Schicht und Art anlegen, bearbeiten und zurückwandeln, gültig „von–bis“; siehe Plan.
-3. **Wandanzahl über mehrere Schichten.**
-   - Heute gilt sie nur für die angeklickte Schicht, wie alle Bereichsänderungen.
-   - Geplant war „von–bis“ zusammen mit den Skizzen.
-4. **Offene Fragen aus dem Plan:**
-   - Ein Sketch je Art, oder die Art im Panel zuweisen?
-   - Skizzen relativ zum Modell oder zur Platte speichern?
+Noch nicht geprüft: Zeichnen am Benchy mit der Hand (Fangen an vielen Hilfslinien, Tempo). In der Oberfläche
+getestet ist der Ablauf an einem Würfel.
 
 ## Bool-Ansicht
 

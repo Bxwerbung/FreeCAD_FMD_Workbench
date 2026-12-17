@@ -91,6 +91,64 @@ def set_region_overrides(plate, overrides):
     plate.RegionOverrides = json.dumps(overrides)
 
 
+SKETCH_KINDS = ["no_wall", "sparse", "solid", "bridge", "empty", "overhang", "none"]  # see FDMSlicer.apply_sketches
+
+
+def layer_sketches(plate):
+    """Layer sketches of a plate (Plan F): Sketcher sketches in its folder "Schicht-Skizzen"."""
+    return [s for o in plate.Group if kind(o) == "Sketches" for s in o.Group if kind(s) == "Sketch"]
+
+
+def add_layer_sketch(plate, region_kind, z_from, z_to, density=15.0, angle=0.0, contours=()):
+    """New sketch whose closed profiles become regions of region_kind (SKETCH_KINDS) in all layers between the
+    heights z_from and z_to. Heights instead of layer numbers, so it still fits after a change of the layer height.
+    Coordinates are those of the plate: moving a model does not move the sketch.
+    contours: rings of (x, y) points, drawn as construction lines to snap to; they are no part of the profile."""
+    import Part
+    import Sketcher  # noqa: F401  registers Sketcher::SketchObject
+    doc = plate.Document
+    folder = next((o for o in plate.Group if kind(o) == "Sketches"), None)
+    if folder is None:
+        folder = doc.addObject("App::DocumentObjectGroup", "FDM_Sketches")
+        folder.Label = "Schicht-Skizzen"
+        _mark(folder, "Sketches")
+        plate.addObject(folder)
+    sketch = doc.addObject("Sketcher::SketchObject", "FDM_LayerSketch")
+    _mark(sketch, "Sketch")
+    for type_, name, text in (("App::PropertyEnumeration", "RegionKind", "What the closed profiles become"),
+                              ("App::PropertyLength", "ZFrom", "Lower end of the height range it applies to"),
+                              ("App::PropertyLength", "ZTo", "Upper end of the height range it applies to"),
+                              ("App::PropertyFloat", "Density", "Infill density in % (kind sparse)"),
+                              ("App::PropertyAngle", "BridgeAngle", "Print angle (kind bridge)")):
+        sketch.addProperty(type_, name, "FDM", text)
+    sketch.RegionKind = SKETCH_KINDS
+    sketch.RegionKind = region_kind
+    sketch.ZFrom, sketch.ZTo, sketch.Density, sketch.BridgeAngle = z_from, z_to, density, angle
+    sketch.Placement = FreeCAD.Placement(FreeCAD.Vector(0, 0, z_to), FreeCAD.Rotation())
+    V = FreeCAD.Vector
+    lines = [Part.LineSegment(V(*a, 0), V(*b, 0)) for ring in contours
+             for a, b in zip(ring, list(ring[1:]) + [ring[0]]) if V(*a, 0).distanceToPoint(V(*b, 0)) > 1e-6]
+    if lines:
+        sketch.addGeometry(lines, True)  # True = construction
+    folder.addObject(sketch)
+    return sketch
+
+
+def sketch_regions(plate):
+    """Layer sketches as plain values for the "edit" stage (FDMSlicer.apply_sketches): "z" [from, to], "kind",
+    "density", "angle" and the closed profiles as "brep" text, so two states can be compared."""
+    out = []
+    for s in layer_sketches(plate):
+        wires = [w for w in s.Shape.Wires if w.isClosed()] if not s.Shape.isNull() else []
+        if not wires:
+            continue
+        import Part
+        out.append({"sketch": s.Name, "kind": s.RegionKind, "z": sorted([s.ZFrom.Value, s.ZTo.Value]),
+                    "density": s.Density, "angle": s.BridgeAngle.Value,
+                    "brep": Part.Compound(wires).exportBrepToString()})
+    return out
+
+
 def path_edits(plate):
     """Path edits of a plate (FDMGcode.layer_groups): list of dicts naming the path by "layer", "from" (its kind)
     and "index" (in FDMGcode.layer_kinds), "point" [x, y] clicked on it, and the changes: "delete", "kind" (new

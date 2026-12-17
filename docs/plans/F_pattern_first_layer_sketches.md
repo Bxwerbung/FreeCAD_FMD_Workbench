@@ -1,6 +1,22 @@
-# F – Muster zuerst, Schicht-Skizzen (Plan, noch kein Code)
+# F – Muster zuerst, Schicht-Skizzen
 
-Status: Plan, mit Florentin abgestimmt bis auf die offenen Fragen unten. Code erst nach seinem Go.
+Status: umgesetzt (Schritte 1 bis 3). Der Text ab „Kontext“ ist der ursprüngliche Plan.
+
+### Umgesetzt
+Bedienung: In der Boolisch-Ansicht einen Bereich anklicken, „Von Schicht / Bis Schicht“ wählen, dann „Übernehmen“
+(ganzer Bereich) oder „Skizze zeichnen“ bzw. beim Wandband „Skizze: keine Wand“ (eigene Form). Nach dem Schließen
+der Skizze wird sie sofort angewendet. Nachträglich ändern: Doppelklick im Baum, Art und Höhen im Eigenschaften-Editor.
+
+Entscheidungen zu den offenen Fragen:
+- **Art:** eine Skizze hat eine Art (`RegionKind`), die sich jederzeit umstellen lässt.
+- **Lage:** Plattenkoordinaten, weil eine Platte mehrere Modelle tragen kann.
+- **Gültigkeit:** als Höhen `ZFrom` / `ZTo` gespeichert, passt also auch nach einer anderen Schichthöhe. Es zählt die
+  Schichtmitte. Bereichsänderungen speichern dagegen Schichtnummern (`layer` bis `to`).
+- **Wand:** Wandanzahl je Insel, „keine Wand“ per Skizze. Der freie Streifen wird massiv.
+- **Reihenfolge:** erst Bereichsänderungen, dann `no_wall`-Skizzen, dann die übrigen. Infill-Arten wirken nur innerhalb
+  der Wände.
+
+Offene Wandstücke brauchten keine Änderung am G-Code: `order_group` konnte offene Wege schon.
 
 ### Kontext
 Die Boolisch-Ansicht (`FDMPlate._cut_layer`) zeigt heute je Schicht nur die Kontur als Linie und die Bereiche

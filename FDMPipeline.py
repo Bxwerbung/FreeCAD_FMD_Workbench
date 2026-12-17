@@ -18,7 +18,7 @@ _used = {}    # plate.Name -> settings the cached results were made with
 voxel = True  # skins and overhangs on the voxel raster (fast) or exact (FDMSlicer.cut_analyse); set by the toolbar
 _used_voxel = {}  # plate.Name -> voxel the cached results were made with
 listeners = []  # callables run after the cache changed (toolbar stage bar)
-_edit_used = {}  # plate.Name -> region overrides the cached "edit" stage was made with
+_edit_used = {}  # plate.Name -> region overrides and layer sketches the cached "edit" stage was made with
 _before_edit = {}  # plate.Name -> {"overrides", "walls", "infill", "support"} from before the last override change
 
 # process field -> first stage it changes; fields not listed use their section's entry in SECTION_STAGE
@@ -63,14 +63,20 @@ def _gcode(plate, settings, layers):
     return FDMGcode.make_gcode(layers, process, printer, filament, edits)
 
 
-def _edit(plate, settings, before):
+def _changes_by_hand(plate):
+    """Region overrides and layer sketches of plate (the latter with "z"), everything "edit" applies."""
     import FDMJob
+    return FDMJob.region_overrides(plate) + FDMJob.sketch_regions(plate)
+
+
+def _edit(plate, settings, before):
     import FDMSlicer
-    _edit_used[plate.Name] = FDMJob.region_overrides(plate)
-    return FDMSlicer.apply_overrides(_copy_layers(before), _edit_used[plate.Name], settings[1])
+    changes = _edit_used[plate.Name] = _changes_by_hand(plate)
+    layers = FDMSlicer.apply_overrides(_copy_layers(before), [o for o in changes if "z" not in o], settings[1])
+    return FDMSlicer.apply_sketches(layers, [o for o in changes if "z" in o], settings[1])
 
 
-def _override_changes(plate):
+def _override_changes(plate, layers):
     """(layers whose overrides changed, whether an overhang override changed) since the results kept in
     _before_edit, or None when there are none to compare with."""
     import FDMSlicer
@@ -79,9 +85,9 @@ def _override_changes(plate):
         return None
     old, new = kept["overrides"], _edit_used[plate.Name]
     changed = [o for o in old if o not in new] + [o for o in new if o not in old]
-    overhang = any(o["from"] in FDMSlicer.OVERHANG_KINDS or o.get("kind") in FDMSlicer.OVERHANG_KINDS
+    overhang = any(o.get("from") in FDMSlicer.OVERHANG_KINDS or o.get("kind") in FDMSlicer.OVERHANG_KINDS
                    for o in changed)
-    return {o["layer"] for o in changed}, overhang
+    return {i for o in changed for i in FDMSlicer.override_layers(layers, o)}, overhang
 
 
 def _partly(name, field, stage):
@@ -89,7 +95,7 @@ def _partly(name, field, stage):
     from the stage's result before the change."""
     def run(plate, settings, before):
         import FDMSlicer
-        layers, changes = _copy_layers(before), _override_changes(plate)
+        layers, changes = _copy_layers(before), _override_changes(plate, before)
         if changes is None:
             return getattr(FDMSlicer, name)(layers, settings[1])
         old = _before_edit[plate.Name][stage]
@@ -104,7 +110,7 @@ def _support(plate, settings, before):
     """Support; after a region override change that leaves the overhangs alone the old support is kept
     (it only depends on the overhangs and the contours)."""
     import FDMSlicer
-    layers, changes = _copy_layers(before), _override_changes(plate)
+    layers, changes = _copy_layers(before), _override_changes(plate, before)
     kept = _before_edit.get(plate.Name)
     if changes is None or changes[1] or kept["support"] is None:
         return FDMSlicer.path_support(layers, settings[1])
@@ -149,6 +155,9 @@ def run(plate, upto, settings):
         changed = min(changed or "pattern", "pattern", key=STAGES.index)
     if changed is not None:
         invalidate(plate, changed)
+    # compared here too: the observer is off while another workbench edits a layer sketch
+    if "edit" in results.get(plate.Name, {}) and _edit_used.get(plate.Name) != _changes_by_hand(plate):
+        invalidate(plate, "edit")
     _used[plate.Name] = copy.deepcopy(settings)
     _used_voxel[plate.Name] = voxel
     done = results.setdefault(plate.Name, {})
@@ -210,7 +219,11 @@ def invalidate(plate=None, from_stage=None):
     _notify()
 
 
-PROP_STAGE = {"RegionOverrides": "edit", "PathEdits": "gcode"}  # plate property -> first stage its change affects (others: all)
+# plate property -> first stage its change affects (others: all); Group: a folder for layer sketches, the models
+# are in a folder of their own
+PROP_STAGE = {"RegionOverrides": "edit", "PathEdits": "gcode", "Group": "edit"}
+# layer sketch properties that change the print; the Shape follows every edit of the geometry on recompute
+SKETCH_PROPS = {"Shape", "Placement", "RegionKind", "ZFrom", "ZTo", "Density", "BridgeAngle"}
 NO_EFFECT = {"Visibility", "Label", "Label2"}  # properties that do not change the print; views toggle Visibility
 
 
@@ -221,10 +234,19 @@ class _ModelObserver:
         import FDMJob
         if prop in NO_EFFECT or prop.startswith("_"):  # _GroupTouched follows every Visibility change
             return
+        role = FDMJob.kind(obj)
+        if role in ("Sketch", "Sketches"):
+            plate = FDMJob.plate_of(obj)
+            if plate is not None and prop in (SKETCH_PROPS if role == "Sketch" else {"Group"}):
+                invalidate(plate, "edit")
+            return
+        if role == "Plate":
+            invalidate(obj, PROP_STAGE.get(prop))
+            return
         for o in [obj] + obj.InListRecursive:  # InList: the links pointing at a changed original
             plate = FDMJob.plate_of(o)
             if plate is not None:
-                invalidate(plate, PROP_STAGE.get(prop) if o is obj else None)
+                invalidate(plate)
 
 
 _observer = None
