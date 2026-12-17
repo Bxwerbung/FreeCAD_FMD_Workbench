@@ -148,7 +148,7 @@ def _mesh_node(meshes, color):
 # --- views of the pipeline stages (FDMPipeline): model, cut, sliced, gcode ---
 VIEWS = ["model", "cut", "sliced", "gcode"]
 CUT_COLORS = {"contour": (0.1, 0.1, 0.1), "sparse": (0.85, 0.85, 0.6), "solid": (0.6, 0.3, 0.8),
-              "overhang": (1.0, 0.1, 0.1), "bridge": (0.2, 0.4, 1.0)}
+              "overhang": (1.0, 0.1, 0.1), "bridge": (0.2, 0.4, 1.0), "wall": (0.55, 0.55, 0.55)}
 MODEL_TRANSPARENCY = 70  # models in the cut view: see the layers through them
 
 _switch = None       # SoSwitch in the scene graph; its one child holds the per-layer nodes

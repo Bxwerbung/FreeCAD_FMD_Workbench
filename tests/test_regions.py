@@ -28,7 +28,7 @@ try:
     cut = FDMPipeline.run(plate, "edit", settings)
     middle = cut[25]
     kinds = [k for k, _, _ in FDMSlicer.layer_regions(middle)]
-    assert kinds == ["sparse"], kinds
+    assert kinds == ["sparse", "wall"], kinds  # the wall band around the infill is a region too
     c = middle.sparse.Faces[0].CenterOfMass
     assert FDMSlicer.region_at(middle, c.x, c.y, "sparse") == 0
     assert FDMSlicer.region_at(middle, c.x, c.y, "solid") is None
@@ -62,6 +62,30 @@ try:
     bridged = FDMPipeline.run(plate, "edit", settings)[25]
     assert [a for _, a in bridged.bridges] == [30.0]
 
+    # wall band: the ring between contour and inner area; its island can get its own wall count
+    FDMJob.set_region_overrides(plate, [])
+    base = FDMPipeline.run(plate, "edit", settings)[25]
+    band = next(f for k, f, _ in FDMSlicer.layer_regions(base) if k == "wall")
+    assert abs(band.Area + base.inner.Area - 100) < 1e-3, band.Area
+    loops, w = settings[1].strength.wall_loops, settings[1].quality.line_width
+    side = lambda n: (10 - 2 * n * w) ** 2  # inner square left by n walls
+    area = lambda shape: shape.Area if shape is not None else 0
+    for n in (1, 0, loops + 2):
+        FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x - 4.9, c.y], "from": "wall", "walls": n}])
+        layers = FDMPipeline.run(plate, "paths", settings)
+        layer = layers[25]
+        assert len(layer.walls) == n and len(layers[24].walls) == len(layers[26].walls) == loops, n
+        assert abs(area(layer.inner) - side(n)) < 1e-3, (n, area(layer.inner))
+        # fewer walls: the freed ring is solid; more walls: the infill shrinks with the inner area
+        assert abs(area(layer.solid) - max(0, side(n) - side(loops))) < 1e-3, (n, area(layer.solid))
+        assert abs(area(layer.sparse) - min(side(n), side(loops))) < 1e-3, (n, area(layer.sparse))
+        walls = [(f.Area, extra) for k, f, extra in FDMSlicer.layer_regions(layer) if k == "wall"]
+        assert [extra for _, extra in walls] == ([] if n == 0 else [n]), walls  # no walls: no band to click
+        assert n == 0 or abs(walls[0][0] - (100 - side(n))) < 1e-3, walls
+        assert ("solid_infill" in {k for _, k in layer.paths}) == (n < loops)
+    FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "bridge",
+                                         "angle": 30.0}])
+
     # overrides survive save and load
     doc.saveAs(path)
     FreeCAD.closeDocument(doc.Name)
@@ -72,7 +96,7 @@ try:
     # sparse -> empty: the region is gone, the layer prints no infill there
     FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "empty"}])
     emptied = FDMPipeline.run(plate, "paths", settings)[25]
-    assert FDMSlicer.layer_regions(emptied) == []
+    assert [k for k, _, _ in FDMSlicer.layer_regions(emptied)] == ["wall"]
     assert not {k for _, k in emptied.paths} & {"sparse_infill", "solid_infill", "bridge"}
 finally:
     FDMPipeline.uninstall_observer()

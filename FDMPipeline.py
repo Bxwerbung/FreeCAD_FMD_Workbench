@@ -67,7 +67,7 @@ def _edit(plate, settings, before):
     import FDMJob
     import FDMSlicer
     _edit_used[plate.Name] = FDMJob.region_overrides(plate)
-    return FDMSlicer.apply_overrides(_copy_layers(before), _edit_used[plate.Name])
+    return FDMSlicer.apply_overrides(_copy_layers(before), _edit_used[plate.Name], settings[1])
 
 
 def _override_changes(plate):
