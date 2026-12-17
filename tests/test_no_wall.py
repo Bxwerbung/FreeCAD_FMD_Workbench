@@ -53,11 +53,12 @@ for index in (0, 1, 2):
     cut, width = layers[index], process.quality.initial_layer_line_width if index == 0 else w
     # wall k: three sides, ending half a width before the area
     for k in (0, 1):
-        inset = (k + 0.5) * width
+        inset = width / 2 + k * FDMSlicer.line_spacing(width, cut.height)
         expected = 2 * (4 - width / 2 - (-5 + inset)) + (10 - 2 * inset)
         assert abs(cut.walls[k][0].Length - expected) < 1e-3, (k, cut.walls[k][0].Length, expected)
     # the freed band is solid and part of the inner area, the sparse infill stays
-    band = 10 * 1 - (1 - 2 * width) * (10 - 4 * width)
+    depth = FDMSlicer._inner_offset(width, cut.height, 2)
+    band = 10 * 1 - (1 - depth) * (10 - 2 * depth)
     assert abs(cut.solid.Area - band) < 1e-3, (cut.solid.Area, band)
     assert abs(cut.inner.Area - cut.solid.Area - cut.sparse.Area) < 1e-3
     assert "solid_infill" in {kind for _, kind in cut.paths}
@@ -68,7 +69,7 @@ assert closed(sliced(square, {1: [rect(4, -1, 6, 1)]})[1]) == [[False], [False]]
 two = sliced(square, {1: [rect(4, -1, 6, 1), rect(-6, -1, -4, 1)]})[1]
 assert closed(two) == [[False, False], [False, False]], closed(two)
 # only the outer wall's half of the band: the inner loop stays closed
-outer = sliced(square, {1: [rect(5 - 0.9 * w, -1, 6, 1)]})[1]
+outer = sliced(square, {1: [rect(5 - 0.8 * w, -1, 6, 1)]})[1]  # grown by w / 2: short of the inner wall
 assert closed(outer) == [[False], [True]], closed(outer)
 
 # everything free: no walls; an area on the infill or beside the part changes nothing

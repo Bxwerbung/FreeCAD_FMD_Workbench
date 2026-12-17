@@ -42,6 +42,7 @@ for z in (0.2, 0.4):
     layer = FDMSlicer.Layer(z, 0.2, [square.translated(V(0, 0, z - 0.1))])
     layers.append(FDMSlicer.make_walls(layer, 2, 0.46))
 filament = Filament()
+min_layer_time, FDMGcode.MIN_LAYER_TIME = FDMGcode.MIN_LAYER_TIME, 0.0  # the speeds below as set; checked further down
 gcode = FDMGcode.make_gcode(layers, process, printer, filament)
 
 assert gcode.count(";LAYER:") == 2
@@ -55,9 +56,10 @@ assert custom.index("M83") < custom.index(";LAYER:0")
 printer.start_gcode = "G1 E5 F{max_e_feed}"  # 12 mm³/s / 2.4053 mm² * 60 = 299 mm/min, like OrcaSlicer's purge line
 assert "G1 E5 F299\n" in FDMGcode.make_gcode(layers, process, printer, filament)  # relative extrusion even if the start code lacks it
 printer.start_gcode, printer.end_gcode = Printer().start_gcode, Printer().end_gcode
-# total extrusion equals the wall lengths: 9.54 and 8.62 squares per layer
+# total extrusion equals the wall lengths: 9.54 and one line spacing further in per layer
 e_total = sum(float(m) for m in re.findall(r"^G1 X\S+ Y\S+ E([\d.]+)$", gcode, re.M))
-expected = 2 * FDMGcode.extrusion(4 * (9.54 + 8.62), 0.46, 0.2, 1.75)
+inner = 9.54 - 2 * FDMSlicer.line_spacing(0.46, 0.2)
+expected = 2 * FDMGcode.extrusion(4 * (9.54 + inner), 0.46, 0.2, 1.75)
 assert abs(e_total - expected) < 1e-3, (e_total, expected)
 # corner printer: all X values shifted into 105..115
 xs = [float(x) for x in re.findall(r"X([-\d.]+)", gcode)]
@@ -66,7 +68,7 @@ assert min(xs) > 104 and max(xs) < 116, (min(xs), max(xs))
 first, second = gcode.split(";LAYER:1")
 assert "G1 F1800" in first and "G1 F3600" in second and "G1 F5400" in second
 # the outer wall (9.54) comes after the inner wall (8.62) in each layer
-assert second.index("X114.770") > second.index("X114.310"), "inner wall must be printed first"
+assert second.index("X114.770") > second.index(f"X{110 + inner / 2:.3f}"), "inner wall must be printed first"
 
 # every group starts with its kind and width; read_gcode gets the walls back per layer
 assert first.count(";TYPE:inner_wall") == 1 and first.count(";TYPE:outer_wall") == 1, first
@@ -77,6 +79,31 @@ walls = [p for p in read[1] if p[0] != "travel"]
 assert [p[0] for p in walls] == ["inner_wall", "outer_wall"], [p[0] for p in walls]
 assert walls[0][1] == 0.46 and abs(walls[0][2] - 0.4) < 1e-9 and len(walls[0][3]) == 5
 assert any(p[0] == "travel" for p in read[1])
+
+# cooling and acceleration like OrcaSlicer: fan from the second layer (PETG: fourth) and off at the end,
+# 500 mm/s² on the first layer, a layer below MIN_LAYER_TIME printed slower
+assert "M204 S500" in first and f"M204 S{process.speed.default_acceleration:.0f}" in second
+assert "M106 S255" in second and "M106 S255" not in first
+assert gcode.index("M106 S0 ; part cooling fan off") > gcode.index(";LAYER:1")
+FDMGcode.MIN_LAYER_TIME = min_layer_time
+slow = FDMGcode.make_gcode(layers, process, printer, filament)
+seconds = []
+for part in slow.split(";LAYER:")[1:]:
+    t, pos, f = 0.0, None, None
+    for x, y, feed in re.findall(r"^G[01](?: X(\S+) Y(\S+))?(?: E\S+)?(?: F(\d+))?", part, re.M):
+        f = float(feed) / 60 if feed else f
+        if x:
+            p = (float(x), float(y))
+            t += math.dist(p, pos) / f if pos else 0.0
+            pos = p
+    seconds.append(t)
+# 73 mm of walls a layer would need 9 mm/s for 8 s: they stop at SLOW_DOWN_MIN_SPEED (F600), 7.3 s per layer
+assert "G1 F600\n" in slow and "G1 F3600" not in slow, slow
+assert all(6.5 < t < FDMGcode.MIN_LAYER_TIME for t in seconds), seconds
+petg = Filament(type="PETG")
+cool = FDMGcode.make_gcode(layers * 4, process, printer, petg).split(";LAYER:")
+assert all("M106 S255" not in cool[i] for i in (1, 2, 3)) and "M106 S255" in cool[4]
+FDMGcode.MIN_LAYER_TIME = 0.0  # the tiny test parts below would all be slowed down
 
 print("test_gcode: ok")
 

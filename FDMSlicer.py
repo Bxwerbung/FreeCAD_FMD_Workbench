@@ -267,6 +267,18 @@ class _Lazy:
         return self.value
 
 
+def line_spacing(width, height):
+    """Distance between the centres of two touching lines: they squeeze into each other by their round sides
+    (Slic3r / OrcaSlicer spacing; FDMGcode.line_area gives them that cross-section)."""
+    return width - height * (1 - math.pi / 4)
+
+
+def _inner_offset(width, height, wall_loops):
+    """How far the infill region starts inside the contour: outer wall centre at width / 2, the others one
+    spacing further each, and half a spacing behind the last."""
+    return width / 2 + (wall_loops - 0.5) * line_spacing(width, height)
+
+
 def make_inner(layer, wall_loops, line_width):
     """layer.inner: what wall_loops walls at line_width leave free inside the contours, and layer.wall: the
     contour region, made on demand (pattern stage). A wall band as its own face (contours and inner
@@ -286,7 +298,7 @@ def make_inner(layer, wall_loops, line_width):
     import Path
     area = Path.Area(Fill=1)
     area.add(Part.Compound(layer.wires))
-    layer.inner = _faces(area.makeOffset(offset=-line_width * wall_loops))
+    layer.inner = _faces(area.makeOffset(offset=-_inner_offset(line_width, layer.height, wall_loops)))
     layer.wall = _Lazy(lambda wires=layer.wires: region(wires))
     return layer
 
@@ -314,8 +326,9 @@ def make_walls(layer, wall_loops, line_width, inner=True):
     # offsets straight from the contours: the same loops as from region()'s faces in half the time
     area = Path.Area(Fill=1)
     area.add(Part.Compound(layer.wires))
-    loops = area.makeOffset(offset=-line_width / 2, extra_pass=wall_loops - 1, stepover=-line_width)
-    # sort the loops by their distance to the contour: loop k runs (k + 0.5) line widths inside;
+    spacing = line_spacing(line_width, layer.height)
+    loops = area.makeOffset(offset=-line_width / 2, extra_pass=wall_loops - 1, stepover=-spacing)
+    # sort the loops by their distance to the contour: loop k runs line_width / 2 + k spacings inside;
     # the outer wall (k = 0) gets its own speed in the G-code
     segs = FDMOctree.segments_of(layer.wires, layer.rings or None)
     a, d = segs[:, :2], segs[:, 2:] - segs[:, :2]
@@ -326,10 +339,10 @@ def make_walls(layer, wall_loops, line_width, inner=True):
         p = np.array([start.x, start.y])
         t = np.clip(((p - a) * d).sum(axis=1) / length2, 0, 1)
         dist = np.hypot(*(a + t[:, None] * d - p).T).min()
-        layer.walls[min(wall_loops - 1, max(0, round(dist / line_width - 0.5)))].append(wire)
+        layer.walls[min(wall_loops - 1, max(0, round((dist - line_width / 2) / spacing)))].append(wire)
     layer.walls = [loop for loop in layer.walls if loop]  # thin parts: inner loops may vanish
     if inner:
-        layer.inner = _faces(area.makeOffset(offset=-line_width * wall_loops))  # what the walls leave free
+        layer.inner = _faces(area.makeOffset(offset=-_inner_offset(line_width, layer.height, wall_loops)))  # what the walls leave free
     return layer
 
 
@@ -791,6 +804,7 @@ def path_stage(layers, process):
 
 AREA_UNION, AREA_DIFFERENCE, AREA_INTERSECTION = 0, 1, 2
 POCKET_ZIGZAG, POCKET_LINE, POCKET_GRID, POCKET_TRIANGLE = 1, 5, 6, 7
+MIN_SPARSE_AREA = 15.0  # mm²; smaller sparse islands are printed solid (OrcaSlicer minimum_sparse_infill_area)
 INFILL_WALL_OVERLAP = 0.15  # share of the line width the infill reaches into the walls (OrcaSlicer default)
 # process.json pattern name -> (Path.Area pocket mode, angle alternates per layer)
 # shortcut: gyroid, honeycomb, lightning, ... fall back to zigzag; add them as own generators when needed
@@ -991,11 +1005,12 @@ def _factor(mode):
     return _line_factor[mode]
 
 
-def fill(face, mode, density, width, angle):
-    """Toolpath wires filling face with lines of width at density (0..1)."""
+def fill(face, mode, density, width, angle, height=0.0):
+    """Toolpath wires filling face with lines of width at density (0..1); height: layer thickness, the lines
+    then lie one line_spacing apart at 100 % (0: one width, for support and ironing)."""
     if face is None or density <= 0:
         return []
-    stepover = _factor(mode) * width / min(density, 1.0)
+    stepover = _factor(mode) * (line_spacing(width, height) if height else width) / min(density, 1.0)
     lines = _area(face).makePocket(mode=mode, tool_radius=width / 2, stepover=stepover, angle=angle,
                                    extra_offset=-INFILL_WALL_OVERLAP * width)
     return list(lines.Wires)
@@ -1026,15 +1041,23 @@ def _cut_bridges(layer):
 
 def make_infill(layer, index, strength, width):
     """layer.paths for solid skins (100 %) and sparse infill, angles turning by 90° per layer."""
+    import Part
     turn = 90 if index % 2 else 0
     mode, alternate = PATTERNS.get(strength.sparse_infill_pattern, (POCKET_ZIGZAG, True))
     sparse_angle = 45 + (turn if alternate else 0)
     layer.paths = []
     split = _part_splitter(layer)
 
-    def add(kind, shape, *args):
+    def add(kind, shape, mode, density, width, angle):
         for face in split(shape):
-            layer.paths += [(w, kind) for w in fill(face, *args)]
+            if kind == "sparse_infill" and face is not None:  # OrcaSlicer: islands too small for a pattern get solid
+                small = [f for f in face.Faces if f.Area < MIN_SPARSE_AREA]
+                for f in small:
+                    layer.paths += [(w, "solid_infill") for w in fill(f, POCKET_ZIGZAG, 1.0, width, 45 + turn, layer.height)]
+                if small:
+                    rest = [f for f in face.Faces if f.Area >= MIN_SPARSE_AREA]
+                    face = Part.Compound(rest) if rest else None
+            layer.paths += [(w, kind) for w in fill(face, mode, density, width, angle, layer.height)]
 
     for face, angle in layer.bridges:  # bridges first, straight across the gap (already cut out: _cut_bridges)
         add("bridge", face, POCKET_ZIGZAG, 1.0, width, angle)

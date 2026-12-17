@@ -93,10 +93,13 @@ assert FDMSlicer.boolean(big, almost, FDMSlicer.AREA_DIFFERENCE) is None
 assert abs(FDMSlicer.boolean(big, Part.Face(square(4)), FDMSlicer.AREA_DIFFERENCE).Area - 36) < 1e-6
 
 
-# 10 mm square, 2 loops at 0.46 mm: outer wall 9.54, inner wall 8.62, free inside 8.16
+# 10 mm square, 2 loops at 0.46 mm, 0.2 mm high: the lines squeeze into each other by their round sides, so they
+# lie 0.417 apart (OrcaSlicer spacing): outer wall 9.54, inner wall 8.706, free inside 8.289 (half a spacing on)
+spacing = FDMSlicer.line_spacing(0.46, 0.2)
+assert abs(spacing - (0.46 - 0.2 * (1 - math.pi / 4))) < 1e-9
 layer = FDMSlicer.make_walls(FDMSlicer.Layer(0.2, 0.2, [square(5)]), 2, 0.46)
-assert [sizes(loop) for loop in layer.walls] == [[9.54], [8.62]], layer.walls
-assert abs(layer.inner.BoundBox.XLength - 8.16) < 1e-3, layer.inner.BoundBox
+assert [sizes(loop) for loop in layer.walls] == [[9.54], [round(9.54 - 2 * spacing, 3)]], layer.walls
+assert abs(layer.inner.BoundBox.XLength - (9.54 - 3 * spacing)) < 1e-3, layer.inner.BoundBox
 
 # square with a hole: walls run around the hole too, the hole grows
 layer = FDMSlicer.make_walls(FDMSlicer.Layer(0.2, 0.2, [square(5), square(2)]), 1, 0.46)

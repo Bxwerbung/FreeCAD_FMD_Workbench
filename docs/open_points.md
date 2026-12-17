@@ -55,6 +55,17 @@ Punkte 1–5 und 7 sind eingebaut.
    - Das liegt unter `SAME_CONTOUR`. Falls es stört, die Abtastung verfeinern oder den Filter wieder entfernen.
 3. **Zeiten sind Richtwerte.** Auf dem Snapdragon schwanken Läufe um bis zu 40 %. Vergleiche immer abwechselnd alt/neu messen oder Aufrufe im Profil zählen.
 
+## Kühlung und Beschleunigung (Vergleich mit OrcaSlicer, 2026-12-17)
+
+Mindestzeit je Schicht, Lüfter, Beschleunigung, Linienabstand und massive kleine Flächen sind drin (`FDMGcode`, `FDMSlicer.line_spacing`).
+Bewusst fest, noch nicht je Filament oder Drucker:
+
+1. **Werte für Kühlung.** 8 s je Schicht, mindestens 10 mm/s (Orcas PETG-Wert, PLA wären 20 mm/s), Lüfter immer 100 %. Gehören ins Filament.
+2. **Lüfterstart nach Filamenttyp.** `FAN_OFF_LAYERS` kennt nur PETG/PCTG (ab Schicht 4), sonst ab Schicht 2. Bei mehreren Düsen zählt das Filament der ersten.
+3. **Beschleunigung nur zweistufig.** 500 mm/s² in Schicht 1, danach `default_acceleration`, mit `M204`. Orca setzt je Linientyp eigene Werte (`SET_VELOCITY_LIMIT`).
+4. **Kleine Flächen massiv nur im G-Code.** Die Boolisch-Ansicht zeigt sie weiter als Füllung, gedruckt werden sie massiv.
+5. **Innenwände so breit wie die Außenwand.** Orca nimmt 0,45 statt 0,42 mm; dadurch bleibt rund 5 % weniger Filament als bei Orca.
+
 ## Sonstiges
 
 - Der G-Code ist bei manchen Modellen (Brücke, Kugel) nicht bei jedem Lauf gleich, er wechselt zwischen zwei Fassungen. Das war

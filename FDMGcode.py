@@ -16,6 +16,11 @@ CHANGE_TIME = 7.0      # s
 STANDBY_DROP = 100.0   # °C a waiting nozzle is kept cooler
 PREHEAT_TIME = 20.0    # s before its turn a waiting nozzle is heated again
 SEGMENT_DEFLECTION = 0.01  # mm; arcs from offsets are printed as short lines
+# cooling and acceleration, OrcaSlicer defaults; shortcut: fixed values, not per filament or printer yet
+MIN_LAYER_TIME = 8.0        # s; faster layers are printed slower (slow_down_layer_time)
+SLOW_DOWN_MIN_SPEED = 10.0  # mm/s; never slower than this for it (slow_down_min_speed)
+FAN_OFF_LAYERS = {"PETG": 3, "PCTG": 3}  # layers without part cooling per filament type (close_fan_the_first_x_layers), else 1
+FIRST_LAYER_ACCELERATION = 500.0  # mm/s² (initial_layer_acceleration)
 
 
 def line_area(width, height):
@@ -57,6 +62,17 @@ class _Writer:
         self.process = process
         self.pos = None  # current XY in plate coordinates
         self.retracted = {}  # nozzle -> mm its filament is pulled back
+        self.print_time = 0.0  # seconds spent extruding (the rest of clock is travel, retraction, tool changes)
+        self.slow = 1.0        # print moves run this many times slower (minimum layer time)
+
+    def mark(self):
+        """State to go back to with back(): to write a layer again, slower."""
+        return len(self.lines), len(self.changes), dict(self.__dict__, retracted=dict(self.retracted), used=dict(self.used))
+
+    def back(self, mark):
+        lines, changes, state = mark
+        del self.lines[lines:], self.times[lines:], self.changes[changes:]
+        self.__dict__.update(state)
 
     @property
     def filament(self):
@@ -135,6 +151,7 @@ class _Writer:
         if back:
             self.emit(f"G1 E{back:.3f} F{RETRACT_SPEED * 60:.0f}", back / RETRACT_SPEED)
         speed = capped_speed(speed, width, height, self.filament.max_volumetric_flow)
+        speed = max(speed / self.slow, min(speed, SLOW_DOWN_MIN_SPEED))
         self.emit(f"G1 F{speed * 60:.0f}")
         for p in points[1:]:
             length = self.pos.distanceToPoint(p)
@@ -142,6 +159,7 @@ class _Writer:
                 continue
             e = flow * extrusion(length, width, height, self.filament.filament_diameter)
             self.emit(f"G1 {self.xy(p)} E{e:.5f}", length / speed)
+            self.print_time += length / speed
             self.used[self.nozzle] = self.used.get(self.nozzle, 0.0) + e
             self.pos = p
 
@@ -332,29 +350,47 @@ def make_gcode(layers, process, printer, filaments, edits=None):
         w.emit(f"T{start_nozzle - 1}")
         w.emit(f"M109 S{values['nozzle']} T{start_nozzle - 1}")
     begin = len(w.lines)
+    fan_layer = FAN_OFF_LAYERS.get(getattr(filament, "type", ""), 1)
     for i, layer in enumerate(layers):
-        w.emit(f";LAYER:{i}")
-        w.emit(f"G1 Z{layer.z:.3f} F600")
-        if i == 1:
-            w.emit("M106 S255 ; part cooling fan on from the second layer")
-            w.fan = True
-        marked = None
-        for nozzle, groups in steps[i]:
-            if nozzle != w.nozzle:
-                purge = next((wire for wire, n, is_purge in layer.tower if is_purge and n == nozzle), None)
-                w.change(nozzle, layer.z, wire_points(purge)[0] if purge is not None else None)
-            for group in groups:
-                ordered, _ = order_group(group, w.pos, process.quality.seam_position)
-                for points, kind, width, speed, e in ordered:
-                    if (kind, width) != marked:  # preview markers like OrcaSlicer / Cura (see read_gcode)
-                        w.emit(f";TYPE:{kind}")
-                        w.emit(f";WIDTH:{width:.3f}")
-                        marked = (kind, width)
-                    w.extrude_path(points, width, layer.height, speed, (e or {}).get("flow", FLOW.get(kind, 1.0)))
+        mark, clock, printing = w.mark(), w.clock, w.print_time
+        _write_layer(w, i, layer, steps[i], process, fan_layer)
+        took, printed = w.clock - clock, w.print_time - printing
+        if took < MIN_LAYER_TIME and printed > 0:  # too short to cool down: write it again, slower
+            w.back(mark)
+            w.slow = (MIN_LAYER_TIME - (took - printed)) / printed
+            _write_layer(w, i, layer, steps[i], process, fan_layer)
+            w.slow = 1.0
     w.plan_heat(begin)
+    w.emit("M106 S0 ; part cooling fan off")
     w.emit(printer.end_gcode.rstrip())
     header = _header(w, layers, printer, filaments) if len(printer.nozzles) > 1 else []
     return "\n".join(header + w.lines) + "\n"
+
+
+def _write_layer(w, i, layer, steps, process, fan_layer):
+    """G-code of layer i into w."""
+    w.emit(f";LAYER:{i}")
+    w.emit(f"G1 Z{layer.z:.3f} F600")
+    if i == 0:
+        w.emit(f"M204 S{FIRST_LAYER_ACCELERATION:.0f} ; first layer acceleration")
+    elif i == 1:
+        w.emit(f"M204 S{process.speed.default_acceleration:.0f}")
+    if i == fan_layer:
+        w.emit("M106 S255 ; part cooling fan on")
+        w.fan = True
+    marked = None
+    for nozzle, groups in steps:
+        if nozzle != w.nozzle:
+            purge = next((wire for wire, n, is_purge in layer.tower if is_purge and n == nozzle), None)
+            w.change(nozzle, layer.z, wire_points(purge)[0] if purge is not None else None)
+        for group in groups:
+            ordered, _ = order_group(group, w.pos, process.quality.seam_position)
+            for points, kind, width, speed, e in ordered:
+                if (kind, width) != marked:  # preview markers like OrcaSlicer / Cura (see read_gcode)
+                    w.emit(f";TYPE:{kind}")
+                    w.emit(f";WIDTH:{width:.3f}")
+                    marked = (kind, width)
+                w.extrude_path(points, width, layer.height, speed, (e or {}).get("flow", FLOW.get(kind, 1.0)))
 
 
 def _header(w, layers, printer, filaments):

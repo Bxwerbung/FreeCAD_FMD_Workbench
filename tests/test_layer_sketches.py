@@ -96,7 +96,8 @@ try:
     for i in range(19, 24):
         assert all(x.isClosed() != (20 <= i <= 22) for loop in layers[i].walls for x in loop), i
     loops = settings[1].strength.wall_loops
-    assert near(area(layers[21].solid), 3 * loops * w), area(layers[21].solid)
+    depth = FDMSlicer._inner_offset(w, h, loops)  # the freed band: as deep as the walls reach
+    assert near(area(layers[21].solid), 3 * depth), area(layers[21].solid)
 
     # changes while the observer is off (another workbench) are noticed by the next run
     FDMPipeline.uninstall_observer()
