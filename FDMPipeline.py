@@ -16,6 +16,7 @@ results = {}  # plate.Name -> {stage: result}; gcode: text, the others: list of 
 _used = {}    # plate.Name -> settings the cached results were made with
 voxel = True  # skins and overhangs on the voxel raster (fast) or exact (FDMSlicer.cut_analyse); set by the toolbar
 _used_voxel = {}  # plate.Name -> voxel the cached results were made with
+listeners = []  # callables run after the cache changed (toolbar stage bar)
 
 # process field -> first stage it changes; fields not listed use their section's entry in SECTION_STAGE
 FIELD_STAGE = {"wall_loops": "walls", "top_shell_layers": "cut", "bottom_shell_layers": "cut",
@@ -107,7 +108,19 @@ def run(plate, upto, settings):
         if stage not in done:
             done[stage] = _RUN[stage](plate, settings, previous)
         previous = done[stage]
+    _notify()
     return previous
+
+
+def _notify():
+    for listener in listeners:
+        listener()
+
+
+def computed_view(plate):
+    """Index into ["model"] + VIEW_ENDS of the last view whose stages are all cached (0: only the model)."""
+    done = results.get(plate.Name, {}) if plate is not None else {}
+    return max([0] + [i + 1 for i, s in enumerate(VIEW_ENDS) if s in done])
 
 
 def last_done(plate, upto):
@@ -137,6 +150,7 @@ def invalidate(plate=None, from_stage=None):
         done = results.get(plate.Name, {})
         for stage in STAGES[STAGES.index(from_stage):]:
             done.pop(stage, None)
+    _notify()
 
 
 PROP_STAGE = {"RegionOverrides": "edit", "PathEdits": "gcode"}  # plate property -> first stage its change affects (others: all)

@@ -66,8 +66,16 @@ try:
     loops = copy.deepcopy(fast)
     loops[1].strength.wall_loops = 3
     assert FDMPipeline.first_changed(fast, loops) == "walls"
+    # stage bar: index of the last computed view (0 model, 1 Bool, 2 sliced, 3 export); listeners hear each change
+    heard = []
+    FDMPipeline.listeners.append(lambda: heard.append(FDMPipeline.computed_view(plate)))
+    assert FDMPipeline.computed_view(plate) == 3 and FDMPipeline.computed_view(None) == 0
     FDMPipeline.invalidate(plate, "support")
     assert set(FDMPipeline.results[plate.Name]) == {"layers", "walls", "cut", "edit", "infill"}
+    FDMPipeline.invalidate(plate, "edit")  # a region override in the Bool view drops sliced and export
+    FDMPipeline.run(plate, "edit", fast)
+    assert heard == [1, 0, 1], heard
+    FDMPipeline.listeners.clear()
 
     # invalidate empties the cache, the next run computes again
     FDMPipeline.invalidate(plate)

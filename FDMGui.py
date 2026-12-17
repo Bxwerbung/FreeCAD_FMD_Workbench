@@ -10,14 +10,14 @@ ICON_PATH = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "MeineWerkbank", "i
 
 
 class FDMJobViewProvider:
-    # Gibt das Icon für den FDM-Job-Ordner im Baum zurück
+    # Gibt das Icon fÃ¼r den FDM-Job-Ordner im Baum zurÃ¼ck
     def getIcon(self):
         return ICON_PATH
 
     def doubleClicked(self, vobj):
-        # wie Sketch -> Sketcher: Doppelklick auf den Job öffnet die FDM-Werkbank
+        # wie Sketch -> Sketcher: Doppelklick auf den Job Ã¶ffnet die FDM-Werkbank
         Gui.activateWorkbench("FDM")
-        # ist die Werkbank schon aktiv, läuft Activated() nicht erneut; geschlossene Leisten deshalb hier öffnen
+        # ist die Werkbank schon aktiv, lÃ¤uft Activated() nicht erneut; geschlossene Leisten deshalb hier Ã¶ffnen
         import FDMPanel  # erst hier: FDMPanel importiert FDMGui
         FDMPanel.show_panel()
         return True  # True = Doppelklick erledigt, FreeCAD macht nichts weiter
@@ -60,6 +60,8 @@ def _show_active(plate):
     for p in FDMJob.plates(job):
         FDMJob.models_folder(p).ViewObject.Visibility = plate is None or p is plate
     FDMPlate.set_label(FDMJob.plate_caption(plate) if plate is not None else "")
+    if _boxes:  # toolbar is up: stage bar and view follow the new active plate
+        show_stage_view()
 
 
 class FDMPlateViewProvider:
@@ -221,9 +223,14 @@ class FDMAutoDropCommand:
         FreeCAD.ActiveDocument.recompute()
 
 
+def _plate():
+    """Plate the slice buttons and the stage bar work on: the active one, else the first (None without a job)."""
+    job = FDMJob.get_job(FreeCAD.ActiveDocument)
+    return FDMJob.target_plate(job, [], active_plate()) if job is not None else None
+
+
 class FDMSliceCommand:
-    """Slice the target plate (selected, else active, else first). Auto: all stages, then the G-code preview;
-    manual: the next stage not computed yet, then its view."""
+    """Slice the active plate through all stages, then show the G-code preview (in both modes)."""
 
     def GetResources(self):
         return {"MenuText": tr("cmd.slice.menu"), "ToolTip": tr("cmd.slice.tooltip")}
@@ -234,17 +241,11 @@ class FDMSliceCommand:
     def Activated(self):
         import time
         import FDMPipeline
-        job = FDMJob.get_job(FreeCAD.ActiveDocument)
-        plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
-        settings = _slice_settings()
+        plate = _plate()
         start = time.time()
-        if setting("Mode") == "auto":
-            FDMPipeline.invalidate(plate)
-            stage = "gcode"
-            FDMPipeline.run(plate, stage, settings)
-        else:
-            stage = FDMPipeline.next_stage(plate, settings, FDMPipeline.VIEW_ENDS)
-        _sliced(plate, stage, start)
+        FDMPipeline.invalidate(plate)
+        FDMPipeline.run(plate, "gcode", _slice_settings())
+        _sliced(plate, "gcode", start)
 
 
 def _sliced(plate, stage, start):
@@ -259,19 +260,18 @@ def _sliced(plate, stage, start):
 
 
 class FDMNextStageCommand:
-    """Manual mode: compute only the next fine slicer stage (FDMPipeline.STAGES) of the target plate."""
+    """Compute only the next fine slicer stage (FDMPipeline.STAGES) of the active plate (in both modes)."""
 
     def GetResources(self):
         return {"MenuText": tr("cmd.nextstage.menu"), "ToolTip": tr("cmd.nextstage.tooltip")}
 
     def IsActive(self):
-        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None and setting("Mode") == "manual"
+        return FDMJob.get_job(FreeCAD.ActiveDocument) is not None
 
     def Activated(self):
         import time
         import FDMPipeline
-        job = FDMJob.get_job(FreeCAD.ActiveDocument)
-        plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+        plate = _plate()
         start = time.time()
         _sliced(plate, FDMPipeline.next_stage(plate, _slice_settings()), start)
 
@@ -324,7 +324,12 @@ def install_toolbar_boxes():
     bar = Gui.getMainWindow().findChild(QtWidgets.QToolBar, "FDM")
     if bar is None or _boxes:
         return
-    for key, values in _choices().items():
+    import FDMPipeline
+    stages = _make_stage_bar()
+    _boxes["View"] = stages
+    _box_actions.append((bar, bar.addWidget(stages)))
+    FDMPipeline.listeners.append(stages.update)  # cache changed (sliced, invalidated): repaint the fill
+    for key, values in [("Mode", MODES)]:
         box = QtWidgets.QComboBox()
         # shortcut: texts are set once, a language change shows them after the next workbench switch
         box.addItems([tr(f"{key.lower()}.{v}") for v in values])
@@ -340,6 +345,65 @@ def install_toolbar_boxes():
     check.toggled.connect(_voxel_toggled)
     _boxes["Voxel"] = check
     _box_actions.append((bar, bar.addWidget(check)))
+    spacer = QtWidgets.QWidget()  # pushes Slice / Next stage to the right end of the toolbar
+    spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+    _box_actions.append((bar, bar.addWidget(spacer)))
+    for name in ("FDM_Slice", "FDM_NextStage"):
+        texts = (name, tr(COMMAND_KEYS[name] + ".menu"))
+        action = next((a for a in bar.actions() if a.objectName() in texts or a.text().replace("&", "") in texts), None)
+        if action is not None:  # move FreeCAD's own action: enabled state and tooltip stay
+            bar.removeAction(action)
+            bar.addAction(action)
+
+
+STAGE_BAR_VIEWS = ["model", "cut", "sliced", "gcode"]  # anchor points; index = FDMPipeline.computed_view
+
+
+def _make_stage_bar():
+    """Anchor points Model - Bool - sliced - export: light blue up to the last view computed for the active plate,
+    dark blue the shown view, white not computed; a click shows that view."""
+    from PySide import QtCore, QtGui, QtWidgets
+
+    class StageBar(QtWidgets.QWidget):
+        R, GAP = 14, 46  # circle radius, connector length
+
+        def sizeHint(self):
+            n = len(STAGE_BAR_VIEWS)
+            return QtCore.QSize(n * 2 * self.R + (n - 1) * self.GAP + 2, 2 * self.R + 2)
+
+        def _x(self, i):
+            return 1 + self.R + i * (2 * self.R + self.GAP)
+
+        def paintEvent(self, event):
+            import FDMPipeline
+            done = FDMPipeline.computed_view(_plate())
+            shown = STAGE_BAR_VIEWS.index(setting("View"))
+            p = QtGui.QPainter(self)
+            p.setRenderHint(QtGui.QPainter.Antialiasing)
+            p.setPen(QtGui.QPen(QtGui.QColor("#1a1a1a"), 1))
+            light, dark, white = QtGui.QColor("#a5d8ff"), QtGui.QColor("#228be6"), QtGui.QColor("white")
+            cy, h = self.height() / 2, self.R * 0.6
+            for i in range(len(STAGE_BAR_VIEWS) - 1):
+                p.setBrush(light if i + 1 <= done else white)
+                p.drawRect(QtCore.QRectF(self._x(i), cy - h / 2, 2 * self.R + self.GAP, h))
+            font = p.font()
+            font.setPointSizeF(font.pointSizeF() * 0.75)
+            p.setFont(font)
+            for i, view in enumerate(STAGE_BAR_VIEWS):
+                p.setBrush(dark if i == shown else light if i <= done else white)
+                rect = QtCore.QRectF(self._x(i) - self.R, cy - self.R, 2 * self.R, 2 * self.R)
+                p.drawEllipse(rect)
+                p.drawText(rect, QtCore.Qt.AlignCenter, tr(f"stagebar.{view}"))
+            p.end()
+
+        def mousePressEvent(self, event):
+            x = event.position().x() if hasattr(event, "position") else event.x()
+            i = min(range(len(STAGE_BAR_VIEWS)), key=lambda k: abs(self._x(k) - x))
+            set_view(STAGE_BAR_VIEWS[i])
+
+    bar = StageBar()
+    bar.setToolTip(tr("stagebar.tooltip"))
+    return bar
 
 
 def _voxel_toggled(on):
@@ -351,6 +415,10 @@ def _voxel_toggled(on):
 
 
 def uninstall_toolbar_boxes():
+    import FDMPipeline
+    stages = _boxes.get("View")
+    if stages is not None and stages.update in FDMPipeline.listeners:
+        FDMPipeline.listeners.remove(stages.update)
     for bar, action in _box_actions:
         bar.removeAction(action)
     _box_actions.clear()
@@ -359,13 +427,10 @@ def uninstall_toolbar_boxes():
 
 def set_view(name):
     """Choose view name in the box (stored) and show it."""
-    box = _boxes.get("View")
-    if box is not None:
-        box.blockSignals(True)
-        box.setCurrentIndex(_choices()["View"].index(name))
-        box.blockSignals(False)
     FreeCAD.ParamGet(PARAMS).SetString("View", name)
     show_stage_view()
+    if "View" in _boxes:
+        _boxes["View"].update()
 
 
 def show_stage_view():
@@ -385,7 +450,7 @@ def show_stage_view():
         FDMPlate.show_view("model")
         FDMSliders.hide()
         return
-    plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
+    plate = _plate()
     printer, process, filament = _slice_settings()
     if setting("Mode") == "auto":
         FDMPipeline.run(plate, VIEW_STAGES[name], (printer, process, filament))
@@ -486,8 +551,8 @@ class ShowPanelCommand:
     """Blendet eine Seitenleiste wieder ein, z. B. nachdem sie mit dem X geschlossen wurde."""
 
     def __init__(self, panel, key):
-        self.panel = panel  # Schlüssel in FDMPanel.PANELS
-        self.key = key      # Schlüsselanfang in lang/*.json
+        self.panel = panel  # SchlÃ¼ssel in FDMPanel.PANELS
+        self.key = key      # SchlÃ¼sselanfang in lang/*.json
 
     def GetResources(self):
         return {"MenuText": tr(self.key + ".menu"), "ToolTip": tr(self.key + ".tooltip")}
@@ -529,7 +594,7 @@ Gui.addCommand("FDM_ShowPrinterPresets", ShowPanelCommand("printer", "cmd.show_p
 Gui.addCommand("FDM_ShowProcess", ShowPanelCommand("process", "cmd.show_process"))
 Gui.addCommand("FDM_Settings", SettingsCommand())
 
-# Befehlsname -> Schlüsselanfang in lang/*.json
+# Befehlsname -> SchlÃ¼sselanfang in lang/*.json
 COMMAND_KEYS = {
     "MeineWerkbank_Hallo": "cmd.hallo",
     "FDM_NewJob": "cmd.newjob",
@@ -549,7 +614,7 @@ COMMAND_KEYS = {
 
 
 def retranslate():
-    """Texte der Befehle in Menü und Werkzeugleiste neu setzen.
+    """Texte der Befehle in MenÃ¼ und Werkzeugleiste neu setzen.
     FreeCAD merkt sich GetResources() vom ersten Aufruf und ruft es beim Sprachwechsel nicht erneut auf."""
     for name, key in COMMAND_KEYS.items():
         command = Gui.Command.get(name)
