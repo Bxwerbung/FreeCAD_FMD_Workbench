@@ -178,11 +178,17 @@ def _lines_node(polylines, color):
 
 
 def _faces_node(faces, color):
-    """Filled regions (Part faces or shapes) as triangles in one colour."""
+    """Filled regions (flat Part faces or shapes) as triangles in one colour."""
     points, index = [], []
     for face in faces:
         verts, tris = face.tessellate(0.05)
+        # OCC sometimes adds a stray node at the origin to a valid face (tests/data/tessellate_origin_face.brep):
+        # a triangle from the region down to z = 0; triangles leaving the face's plane are dropped
+        z = face.BoundBox.ZMin
+        off = {k for k, v in enumerate(verts) if abs(v.z - z) > 1e-6}
         for t in tris:
+            if off and off.intersection(t):
+                continue
             index += [len(points) + t[0], len(points) + t[1], len(points) + t[2], -1]
         points += [(v.x, v.y, v.z) for v in verts]
     sep = coin.SoSeparator()

@@ -48,6 +48,20 @@ try:
         nodes = FDMPlate._layer_nodes(view, FDMPipeline.run(plate, stage, settings), 0.42, (0, 0))
         assert len(nodes) == 50 and all(n.getNumChildren() > 0 for n in nodes), (view, len(nodes))
 
+    # every drawn region triangle lies flat in its layer, also for a face OCC tessellates with a stray
+    # node at the origin (Benchy, exact mode: a triangle from the cabin window down to the plate)
+    def drawn_z(node):
+        coords, faceset = node.getChild(1), node.getChild(2)
+        return {round(coords.point[k][2], 6) for k in faceset.coordIndex if k >= 0}
+
+    for layer in FDMPipeline.run(plate, "cut", settings):
+        for kind, face, _ in FDMSlicer.layer_regions(layer):
+            assert drawn_z(FDMPlate._faces_node([face], (1, 1, 1))) == {round(layer.z - layer.height / 2, 6)}, kind
+    stray = Part.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
+                                   "tessellate_origin_face.brep")).Faces[0]
+    assert any(v.z < 1 for v in stray.tessellate(0.05)[0])  # OCC still adds the stray node
+    assert drawn_z(FDMPlate._faces_node([stray], (1, 1, 1))) == {23.5}
+
     # switching views: the nodes of a view are reused while the result stays the same object
     from types import SimpleNamespace
     from pivy import coin
