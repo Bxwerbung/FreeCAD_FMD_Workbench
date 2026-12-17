@@ -149,7 +149,8 @@ def _mesh_node(meshes, color):
 # --- views of the pipeline stages (FDMPipeline): model, cut, sliced, gcode ---
 VIEWS = ["model", "cut", "sliced", "gcode"]
 CUT_COLORS = {"contour": (0.1, 0.1, 0.1), "sparse": (0.6, 0.8, 1.0), "solid": (0.6, 0.3, 0.8),
-              "overhang": (1.0, 0.1, 0.1), "bridge": (0.2, 0.4, 1.0), "wall": (0.55, 0.55, 0.55)}
+              "overhang": (1.0, 0.1, 0.1), "bridge": (0.2, 0.4, 1.0), "wall": (0.55, 0.55, 0.55),
+              "empty": (1.0, 1.0, 1.0)}
 MODEL_TRANSPARENCY = 70  # models in the cut view: see the layers through them
 
 _switch = None       # SoSwitch in the scene graph; its one child holds the per-layer nodes
@@ -178,23 +179,60 @@ def _lines_node(polylines, color):
     return sep
 
 
-def _faces_node(faces, color, height=0.0):
-    """Filled regions (flat Part faces or shapes) as triangles in one colour; height > 0: top and bottom of
-    a slab reaching height / 2 above and below the face (the sides: _sides_node)."""
+def trapezoids(rings):
+    """Area inside closed rings ((n, 2) point arrays, even-odd: a ring in a ring is a hole) as (m, 4, 2) quads with
+    horizontal top and bottom, counter-clockwise. Used instead of OCC's face.tessellate: that needs the faces first
+    (slow), and dropped whole regions (tests/data/tessellate_origin_face.brep).
+    Every height with a point cuts the area into slabs; in a slab the edges sorted by x bound it pairwise. Slabs
+    on top of each other between the same two edges are joined, so there are about as many quads as points."""
+    rings = [r for r in rings if len(r) > 2]
+    if not rings:
+        return np.zeros((0, 4, 2))
+    a, b = np.vstack(rings), np.vstack([np.roll(r, -1, axis=0) for r in rings])
+    slanted = a[:, 1] != b[:, 1]  # horizontal edges only close slabs
+    a, b = a[slanted], b[slanted]
+    up = (a[:, 1] < b[:, 1])[:, None]
+    low, high = np.where(up, a, b), np.where(up, b, a)
+    if not len(low):
+        return np.zeros((0, 4, 2))
+    slope = (high[:, 0] - low[:, 0]) / (high[:, 1] - low[:, 1])
+    ys = np.unique(np.concatenate([low[:, 1], high[:, 1]]))
+    first, last = np.searchsorted(ys, low[:, 1]), np.searchsorted(ys, high[:, 1])
+    count = last - first
+    edge = np.repeat(np.arange(len(low)), count)  # each edge once for every slab it crosses
+    slab = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count) + np.repeat(first, count)
+    middle = low[edge, 0] + slope[edge] * ((ys[slab] + ys[slab + 1]) / 2 - low[edge, 1])
+    order = np.lexsort((middle, slab))
+    edge, slab = edge[order], slab[order]
+    left, right, slab = edge[0::2], edge[1::2], slab[0::2]
+    order = np.lexsort((slab, right, left))
+    left, right, slab = left[order], right[order], slab[order]
+    start = np.flatnonzero(np.r_[True, (left[1:] != left[:-1]) | (right[1:] != right[:-1]) | (slab[1:] != slab[:-1] + 1)])
+    end = np.r_[start[1:], len(slab)] - 1
+    left, right, y0, y1 = left[start], right[start], ys[slab[start]], ys[slab[end] + 1]
+
+    def corner(edges, y):
+        return np.column_stack([low[edges, 0] + slope[edges] * (y - low[edges, 1]), y])
+    return np.stack([corner(left, y0), corner(right, y0), corner(right, y1), corner(left, y1)], axis=1)
+
+
+def _rings(shape):
+    """Boundaries of a region (Part shape or None) as point arrays."""
+    import FDMGcode
+    return [np.array([(p.x, p.y) for p in FDMGcode.wire_points(w)[:-1]])
+            for w in (shape.Wires if shape is not None else [])]
+
+
+def _area_node(rings, z, color, height=0.0):
+    """The area inside rings (see trapezoids) at height z in one colour; height > 0: top and bottom of a slab
+    reaching height / 2 above and below z (the sides: _sides_node)."""
+    quads = trapezoids(rings)
+    n = len(quads)
     points, index = [], []
-    for face in faces:
-        verts, tris = face.tessellate(0.05)
-        if not tris:
-            continue
-        verts, tris = np.array([(v.x, v.y, v.z) for v in verts]), np.array(tris)
-        # OCC sometimes adds a stray node at the origin to a valid face (tests/data/tessellate_origin_face.brep):
-        # a triangle from the region down to z = 0; triangles leaving the face's plane are dropped
-        flat = np.abs(verts[:, 2] - face.BoundBox.ZMin) <= 1e-6
-        tris = tris[flat[tris].all(axis=1)]
-        for dz, order in ((height / 2, [0, 1, 2]), (-height / 2, [0, 2, 1])) if height else ((0.0, [0, 1, 2]),):
-            base = sum(len(p) for p in points)
-            points.append(verts + (0, 0, dz))
-            index.append(np.hstack([tris[:, order] + base, np.full((len(tris), 1), -1)]).ravel())
+    for dz, order in ((height / 2, [0, 1, 2, 3]), (-height / 2, [3, 2, 1, 0])) if height else ((0.0, [0, 1, 2, 3]),):
+        base = len(points) * 4 * n
+        points.append(np.column_stack([quads.reshape(-1, 2), np.full(4 * n, z + dz)]))
+        index.append(np.column_stack([np.arange(4 * n).reshape(-1, 4)[:, order] + base, np.full(n, -1)]).ravel())
     return _indexed_node(points, index, color)
 
 
@@ -236,11 +274,12 @@ def layer_kinds(layer):
 
 
 REGION_LIFT = 0.01  # mm; overhangs lie on the infill regions, lifted a little so both show and can be clicked
-WALL_INSET = 0.005  # mm; island slab (wall band) this much below the top and above the bottom of the infill slabs
+EMPTY_TRANSPARENCY = 0.95  # regions left unprinted: only a hint of colour, but they can still be clicked
 
 
 def region_name(layer_index, region_index):
-    """Node name of a cut view region, found again by FDMRegions when it is clicked."""
+    """Node name of a cut view region, found again by FDMRegions when it is clicked; region_index "wall" for the
+    wall band of all islands in the layer."""
     return f"fdmregion_{layer_index}_{region_index}"
 
 
@@ -253,14 +292,22 @@ def _cut_layer(layer, index):
     sep.addChild(_lines_node([[tuple(p) for p in FDMGcode.wire_points(w)] for w in layer.wires],
                              CUT_COLORS["contour"]))
     sep.addChild(_sides_node(layer, CUT_COLORS["wall"]))  # not named: a click goes to the regions
-    for n, (kind, face, _) in enumerate(FDMSlicer.layer_regions(layer)):
-        # the island slab of a wall lies under the infill slabs, a little thinner: only its rim shows
-        node = _faces_node([face], CUT_COLORS[kind], layer.height - (2 * WALL_INSET if kind == "wall" else 0))
+    z = layer.z - layer.height / 2
+    # wall band: between the contours and the rim of the inner area, as wide as the walls are at each spot
+    contours = layer.rings or [np.array([(p.x, p.y) for p in FDMGcode.wire_points(w)[:-1]]) for w in layer.wires]
+    nodes = [(region_name(index, "wall"), _area_node(contours + _rings(layer.inner), z, CUT_COLORS["wall"], layer.height))]
+    for n, (kind, face, _) in enumerate(FDMSlicer.layer_regions(layer, walls=False)):
+        # an empty region is one sheet, no slab: several layers of them must not add up to a solid colour
+        node = _area_node(_rings(face), z, CUT_COLORS[kind], 0.0 if kind == "empty" else layer.height)
         if kind == "overhang":
             lift = coin.SoTranslation()
             lift.translation.setValue(0, 0, REGION_LIFT)
             node.insertChild(lift, 0)
-        node.setName(region_name(index, n))
+        if kind == "empty":
+            node.getChild(0).transparency.setValue(EMPTY_TRANSPARENCY)
+        nodes.append((region_name(index, n), node))
+    for name, node in nodes:
+        node.setName(name)
         sep.addChild(node)
     return sep
 
@@ -298,7 +345,7 @@ def _cut_key(i, layer):
     """Identity of what the cut view draws of layer i: after a region override the pipeline keeps the
     region objects of all other layers, so their nodes are reused instead of tessellated again."""
     # the stage copies get new lists, the wire objects stay: the first one stands for the contours
-    ids = [layer.wires[0] if layer.wires else None, layer.sparse, layer.solid, layer.overhang, layer.wall]
+    ids = [layer.wires[0] if layer.wires else None, layer.sparse, layer.solid, layer.overhang, layer.empty, layer.inner]
     ids += [f for f, _ in layer.bridges] + [c[0] for c in layer.custom]
     return (i, layer.height) + tuple(id(o) for o in ids) + tuple(a for _, a in layer.bridges) + \
         tuple(c[1:] for c in layer.custom) + tuple(sorted(layer.wall_counts.items()))

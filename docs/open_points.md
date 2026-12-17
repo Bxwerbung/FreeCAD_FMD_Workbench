@@ -19,12 +19,11 @@ getestet ist der Ablauf an einem Würfel.
 
 ## Bool-Ansicht
 
-1. **Erster Aufbau langsamer als vor Plan F.** Benchy: ~18 s statt ~7 s; nach einer Bereichsänderung nur 0,05 s.
-   - Der Rest steckt in der Inselfläche (`region(wires)`, ~6,6 s) und deren Dreiecken (`tessellate`, ~8,7 s).
-   - Idee: das Band direkt aus den Konturpunkten (`layer.rings`) als Streifen nach innen zeichnen (numpy, ohne OCC). Die Inselfläche bräuchte man dann nur noch beim Anklicken.
-   - Risiko: An dünnen Stellen ragt ein Streifen fester Breite über das Modell hinaus. Die Breite müsste je Punkt begrenzt werden.
-2. **„Leer“-Bereiche zeigen grau.** Unter den Infill-Scheiben liegt die dünnere Inselscheibe (`FDMPlate.WALL_INSET`), sie scheint dort durch. Erledigt sich mit Punkt 1, wenn nur noch das Band gezeichnet wird.
-3. **Fehlende Dreiecke.** `FDMPlate._faces_node` verwirft Dreiecke, die die Ebene der Fläche verlassen. Grund ist ein OCC-Fehler: ein Streuknoten bei (0, 0, 0), Testfall `tests/data/tessellate_origin_face.brep`. An dieser Stelle fehlt dann ein kleines Dreieck in der Anzeige.
+Die drei alten Punkte (langsamer Aufbau, „Leer“ grau, fehlende Dreiecke) sind erledigt: Alle Flächen zeichnet
+`FDMPlate.trapezoids` (numpy) statt OCC. Benchy auf dem x64-Rechner: 5,5 s → 1,6 s; auf dem Snapdragon noch nicht gemessen.
+
+Bekannte Grenze: Bereiche, die eine Schicht-Skizze erzeugt hat, lassen sich im Panel nicht weiter ändern
+(Skizzen gelten nach den Bereichsänderungen). Dafür die Skizze selbst ändern.
 
 ## Geschwindigkeit (Analyse vom 2026-12-17, Punkte 1–7)
 

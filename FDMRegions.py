@@ -28,7 +28,8 @@ def _material(node):
 
 
 def pick_region(root, viewport, position):
-    """Nearest region node under the screen position: (layer index, region index, (x, y), node) or None.
+    """Nearest region node under the screen position: (layer index, region index, (x, y), node) or None;
+    region index "wall" for the wall band, whose island is looked up by the caller.
     Picks all hits along the ray, so the see-through models in front do not catch the click."""
     action = coin.SoRayPickAction(viewport)
     action.setPoint(position)
@@ -42,7 +43,7 @@ def pick_region(root, viewport, position):
             if name.startswith("fdmregion_"):
                 _, i, n = name.split("_")
                 p = hits[j].getPoint()
-                return int(i), int(n), (p[0], p[1]), path.getNode(k)
+                return int(i), n if n == "wall" else int(n), (p[0], p[1]), path.getNode(k)
     return None
 
 
@@ -54,6 +55,10 @@ def _clicked(cb):
     hit = pick_region(action.getPickRoot(), action.getViewportRegion(), event.getPosition())
     if hit is not None:
         i, n, point, node = hit
+        if n == "wall":  # the islands are only made now: building them for all layers slowed the view down
+            n = FDMSlicer.region_at(_layers[i], point[0], point[1], "wall")
+            if n is None:
+                return  # on the very edge of the contour
         select(i, n, point, _material(node))
         cb.setHandled()
 

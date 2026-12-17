@@ -127,14 +127,30 @@ try:
     # sparse -> empty: the region is gone, the layer prints no infill there
     FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "empty"}])
     emptied = FDMPipeline.run(plate, "paths", settings)[25]
-    assert [k for k, _, _ in FDMSlicer.layer_regions(emptied)] == ["wall"]
+    assert [k for k, _, _ in FDMSlicer.layer_regions(emptied)] == ["empty", "wall"]
     assert not {k for _, k in emptied.paths} & {"sparse_infill", "solid_infill", "bridge"}
+    # the empty region can be clicked again: the panel offers it with the kind it had before
+    FDMRegions._layers, FDMRegions._plate, FDMRegions._selected = [emptied] * 50, plate, (25, 0, (c.x, c.y), None)
+    FDMRegions._store, FDMRegions._process, stored = stored.append, lambda: settings[1], stored
+    stored.clear()
+    try:
+        page = FDMRegions._form()
+        kinds = page.findChildren(QtWidgets.QComboBox)[0]
+        assert kinds.currentIndex() == FDMSlicer.INFILL_KINDS.index("empty")
+        kinds.setCurrentIndex(FDMSlicer.INFILL_KINDS.index("solid"))
+        page.findChildren(QtWidgets.QPushButton)[0].click()  # Apply
+        page.findChildren(QtWidgets.QPushButton)[1].click()  # Reset
+    finally:
+        (FDMRegions._layers, FDMRegions._plate, FDMRegions._selected, FDMRegions._store,
+         FDMRegions._process) = kept
+    assert [(o["from"], o["kind"]) for o in stored[0]] == [("sparse", "solid")] and stored[1] == [], stored
 finally:
     FDMPipeline.uninstall_observer()
     FDMPipeline.invalidate()
     FreeCAD.closeDocument(doc.Name)
 
 # clicking a region: the see-through model in front of it must not catch the click
+from types import SimpleNamespace
 from pivy import coin
 import FDMRegions
 root = coin.SoSeparator()
@@ -157,6 +173,41 @@ assert hit is not None and hit[:2] == (3, 1) and hit[3].getName().getString() ==
 assert FDMRegions.pick_region(root, viewport, coin.SbVec2s(52, 52))[:2] == (3, 1)  # 0.4 mm off centre
 assert FDMRegions.pick_region(root, viewport, coin.SbVec2s(54, 54)) is None  # only the model there
 assert FDMRegions.pick_region(root, viewport, coin.SbVec2s(5, 5)) is None  # beside everything
+
+# a real cut layer with two islands: a click on the band finds its island, the hole and the gap find nothing;
+# drawing must not build the islands (slow)
+import Part
+V = FreeCAD.Vector
+square = lambda x, r: Part.makePolygon([V(x - r, -r, 0.1), V(x + r, -r, 0.1), V(x + r, r, 0.1), V(x - r, r, 0.1),
+                                        V(x - r, -r, 0.1)])
+layer = FDMSlicer.make_inner(FDMSlicer.Layer(0.2, 0.2, [square(-5, 4), square(-5, 1), square(5, 4)]), 2, 0.5)
+layer.sparse = layer.inner
+root = coin.SoSeparator()
+root.addChild(camera)
+root.addChild(FDMPlate._cut_layer(layer, 7))
+assert not layer.wall.done, "drawing the cut view must not need the islands"
+at = lambda x, y: FDMRegions.pick_region(root, coin.SbViewportRegion(200, 200), coin.SbVec2s(int(100 + 10 * x), int(100 + 10 * y)))
+assert at(5, 0)[:2] == (7, 1) or at(5, 0)[:2] == (7, 0), at(5, 0)
+assert at(8.5, 0)[:2] == (7, "wall") and at(-8.5, 0)[:2] == (7, "wall") and at(-3.6, 0)[:2] == (7, "wall")
+assert at(-5, 0) is None and at(0, 0) is None
+selected, select = [], FDMRegions.select
+FDMRegions._layers, FDMRegions.select = {7: layer}, lambda i, n, point, material: selected.append((i, n))
+try:
+    for x in (8.5, -8.5):
+        handled = []
+        FDMRegions._clicked(SimpleNamespace(
+            getEvent=lambda: SimpleNamespace(getButton=lambda: coin.SoMouseButtonEvent.BUTTON1,
+                                             getState=lambda: coin.SoButtonEvent.DOWN,
+                                             getPosition=lambda: coin.SbVec2s(int(100 + 10 * x), 100)),
+            getAction=lambda: SimpleNamespace(getPickRoot=lambda: root,
+                                              getViewportRegion=lambda: coin.SbViewportRegion(200, 200)),
+            setHandled=lambda: handled.append(1)))
+        assert handled
+finally:
+    FDMRegions._layers, FDMRegions.select = None, select
+regions = FDMSlicer.layer_regions(layer)
+assert [regions[n][0] for _, n in selected] == ["wall", "wall"]
+assert [round(regions[n][1].BoundBox.Center.x) for _, n in selected] == [5, -5], selected
 print("test_regions pick: ok")
 
 print("test_regions: ok")

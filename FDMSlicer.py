@@ -40,10 +40,11 @@ class Layer:
     custom: list = field(default_factory=list)  # (face, density %, pattern): sparse regions with own settings
     same: int = None  # index of an earlier layer with the same contours whose inner and walls this one reuses
     outline: object = None  # region(wires), built once by outline() for the later stages; None = not built yet
-    wall: object = None  # _Lazy region(wires), shared by the stage copies: outline() and the islands whose
-    # visible rim (outside inner) is the wall band of the cut view
+    wall: object = None  # _Lazy region(wires), shared by the stage copies: outline() and the islands a
+    # click on the wall band of the cut view selects
     wall_counts: dict = field(default_factory=dict)  # island index in outline() -> own wall count (edit stage)
     no_wall: object = None  # part of the wall band that gets no walls (edit stage, set_no_wall)
+    empty: object = None  # part of inner left unprinted by hand (edit stage); kept so it can be clicked again
 
 
 def layer_tops(top, layer_height, first_layer_height):
@@ -218,8 +219,8 @@ class _Lazy:
 def make_inner(layer, wall_loops, line_width):
     """layer.inner: what wall_loops walls at line_width leave free inside the contours, and layer.wall: the
     contour region, made on demand (pattern stage). A wall band as its own face (contours and inner
-    boundaries in one Area) cost ~10 s on the Benchy plus its triangles; the cut view shows the band
-    as the rim of the region slab that the infill slabs do not cover."""
+    boundaries in one Area) cost ~10 s on the Benchy plus its triangles; the cut view draws the band
+    from the contours and the rim of layer.inner (FDMPlate._cut_layer)."""
     layer.wall = None
     if not layer.wires or wall_loops < 1:
         layer.inner = region(layer.wires)
@@ -431,7 +432,7 @@ def _island_walls(layers, i, wall_loops, width):
 
 def _cut_out(layer, face):
     """Take face out of every infill region of layer."""
-    for kind in ("sparse", "solid", "top"):
+    for kind in ("sparse", "solid", "top", "empty"):
         setattr(layer, kind, boolean(getattr(layer, kind), face, AREA_DIFFERENCE))
     layer.custom = [(f, d, p) for f, d, p in ((boolean(f, face, AREA_DIFFERENCE), d, p) for f, d, p in layer.custom)
                     if f is not None]
@@ -811,19 +812,20 @@ INFILL_KINDS = ["sparse", "solid", "bridge", "empty"]  # infill regions can beco
 OVERHANG_KINDS = ["overhang", "none"]         # an overhang can be told to need no support
 
 
-def layer_regions(layer):
+def layer_regions(layer, walls=True):
     """Selectable regions of a cut layer: [(kind, face, extra)]; extra = print angle of a bridge,
     (density, pattern) of a sparse region with own settings, own wall count of a wall band, else None.
-    A wall entry is a whole island (the infill regions lie on it; the cut view shows its rim)."""
+    A wall entry is a whole island (the infill regions lie on it; the cut view shows its rim). They come last and
+    are slow to make the first time (region()); walls=False leaves them out."""
     out = []
-    for kind in ("sparse", "solid"):
+    for kind in ("sparse", "solid", "empty"):
         shape = getattr(layer, kind)
         out += [(kind, f, None) for f in (shape.Faces if shape is not None else [])]
     out += [("sparse", f, (density, pattern)) for f, density, pattern in layer.custom]
     out += [("bridge", f, angle) for face, angle in layer.bridges for f in face.Faces]
     if layer.overhang is not None:
         out += [("overhang", f, None) for f in layer.overhang.Faces]
-    islands = layer.wall.get() if layer.wall is not None else None
+    islands = layer.wall.get() if walls and layer.wall is not None else None
     out += [("wall", f, layer.wall_counts.get(k)) for k, f in enumerate(islands.Faces if islands is not None else [])]
     return out
 
@@ -868,9 +870,9 @@ def apply_overrides(layers, overrides, process=None):
             density, pattern = extra if isinstance(extra, tuple) else (None, None)
             layer.custom.append((face, o.get("density", density if density is not None else 15.0),
                                  o.get("pattern", pattern or "crosshatch")))
-        elif target in ("sparse", "solid", "overhang"):
+        elif target in ("sparse", "solid", "empty", "overhang"):
             setattr(layer, target, boolean(getattr(layer, target), face, AREA_UNION))
-        # "none": an overhang left out, so no support grows under it; "empty": an infill region left unprinted
+        # "none": an overhang left out, so no support grows under it
     return layers
 
 
@@ -916,6 +918,8 @@ def _set_infill(layer, part, s, strength):
     if s["kind"] == "solid":
         layer.top = top  # still a smooth top surface to iron
         layer.solid = boolean(layer.solid, part, AREA_UNION)
+    elif s["kind"] == "empty":
+        layer.empty = boolean(layer.empty, part, AREA_UNION)
     elif s["kind"] == "bridge":
         layer.bridges.append((part, s["angle"]))
     elif s["kind"] == "sparse" and abs(s["density"] - strength.sparse_infill_density) > 1e-6:

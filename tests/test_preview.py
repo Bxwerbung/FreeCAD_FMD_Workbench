@@ -30,6 +30,38 @@ kinds = FDMPlate.layer_kinds(layer)
 assert {k: len(v) for k, v in kinds.items()} == {"skirt": 1, "sparse_infill": 2, "outer_wall": 1, "inner_wall": 2}, kinds
 assert set(kinds) <= set(FDMPlate.KIND_COLORS)
 
+# areas as trapezoids: even-odd, so a ring in a ring is a hole and an island in it is filled again
+import math
+import numpy as np
+
+
+def quad_area(q):
+    """Sum of the signed areas: also wrong when quads are turned over."""
+    x, y = q[:, :, 0], q[:, :, 1]
+    return float((x * np.roll(y, -1, axis=1) - np.roll(x, -1, axis=1) * y).sum() / 2)
+
+
+def covers(q, x, y):
+    """How many quads contain the point."""
+    e = np.roll(q, -1, axis=1) - q
+    return int(((e[:, :, 0] * (y - q[:, :, 1]) - e[:, :, 1] * (x - q[:, :, 0])) >= 0).all(axis=1).sum())
+
+
+box_ring = lambda r, x=0.0: np.array([(x - r, -r), (x + r, -r), (x + r, r), (x - r, r)], dtype=float)
+circle = lambda r, n=90: np.array([(r * math.cos(t), r * math.sin(t)) for t in np.arange(n) * 2 * math.pi / n])
+polygon = lambda r, n=90: n / 2 * r * r * math.sin(2 * math.pi / n)
+assert len(FDMPlate.trapezoids([box_ring(5)])) == 1 and quad_area(FDMPlate.trapezoids([box_ring(5)])) == 100
+ring = FDMPlate.trapezoids([circle(5), circle(3)[::-1], circle(1)])  # direction of the rings does not matter
+assert abs(quad_area(ring) - (polygon(5) - polygon(3) + polygon(1))) < 1e-9
+assert [covers(ring, x, 0.013) for x in (0, 2, 4, 6)] == [1, 0, 1, 0]
+comb = np.array([(0, 0), (9, 0), (9, 5), (6, 5), (6, 1), (3, 1), (3, 5), (0, 5)], dtype=float)  # concave, level edges
+assert quad_area(FDMPlate.trapezoids([comb])) == 33 and covers(FDMPlate.trapezoids([comb]), 4.5, 3) == 0
+turned = comb @ np.array([(math.cos(0.3), math.sin(0.3)), (-math.sin(0.3), math.cos(0.3))])
+assert abs(quad_area(FDMPlate.trapezoids([turned])) - 33) < 1e-9
+assert len(FDMPlate.trapezoids([])) == len(FDMPlate.trapezoids([np.zeros((2, 2))])) == 0
+# the same ring twice (no walls left) is nothing
+assert abs(quad_area(FDMPlate.trapezoids([box_ring(5), box_ring(5)]))) < 1e-12
+
 # every view builds one node per layer from the pipeline results of a 10 mm cube
 import FDMJob
 import FDMPipeline
@@ -48,8 +80,7 @@ try:
         nodes = FDMPlate._layer_nodes(view, FDMPipeline.run(plate, stage, settings), 0.42, (0, 0))
         assert len(nodes) == 50 and all(n.getNumChildren() > 0 for n in nodes), (view, len(nodes))
 
-    # every drawn region triangle lies flat in its layer, also for a face OCC tessellates with a stray
-    # node at the origin (Benchy, exact mode: a triangle from the cabin window down to the plate)
+    # every region is drawn flat in its layer and with its full area
     def drawn_z(node):
         coords, faceset = node.getChild(1), node.getChild(2)
         return {round(coords.point[k][2], 6) for k in faceset.coordIndex if k >= 0}
@@ -60,20 +91,58 @@ try:
             sizes, size = (sizes | {size}, 0) if k == -1 else (sizes, size + 1)
         return sizes
 
-    for layer in FDMPipeline.run(plate, "edit", settings):
-        for kind, face, _ in FDMSlicer.layer_regions(layer):
-            assert drawn_z(FDMPlate._faces_node([face], (1, 1, 1))) == {round(layer.z - layer.height / 2, 6)}, kind
+    def drawn_area(node):
+        """Area of the upward facing polygons (the top of a slab)."""
+        c, total, polygon_ = node.getChild(1), 0.0, []
+        points = [tuple(p) for p in c.point.getValues()]
+        for k in node.getChild(2).coordIndex:
+            if k >= 0:
+                polygon_.append(points[k])
+                continue
+            total += max(0.0, sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(polygon_, polygon_[1:] + polygon_[:1])) / 2)
+            polygon_ = []
+        return total
+
+    def named(node, name):
+        return next((node.getChild(k) for k in range(node.getNumChildren())
+                     if node.getChild(k).getName().getString() == name), None)
+
+    for i, layer in enumerate(FDMPipeline.run(plate, "edit", settings)):
+        z0, z1 = round(layer.z - layer.height, 6), round(layer.z, 6)
+        node = FDMPlate._cut_layer(layer, i)
+        for n, (kind, face, _) in enumerate(FDMSlicer.layer_regions(layer, walls=False)):
+            assert drawn_z(FDMPlate._area_node(FDMPlate._rings(face), z1, (1, 1, 1))) == {z1}, kind
             # the cut view draws each region as a slab from the layer's bottom to its top
-            slab = FDMPlate._faces_node([face], (1, 1, 1), layer.height)
-            assert drawn_z(slab) == {round(layer.z - layer.height, 6), round(layer.z, 6)}, kind
-            assert polygon_sizes(slab) == {3}, kind
+            slab = named(node, FDMPlate.region_name(i, n))
+            assert drawn_z(slab) == {z0, z1} and polygon_sizes(slab) == {4}, kind
+            assert abs(drawn_area(slab) - face.Area) < 1e-3, kind
+        # the wall band is the ring between contour and inner area, not a slab below the infill
+        band = named(node, FDMPlate.region_name(i, "wall"))
+        assert drawn_z(band) == {z0, z1} and abs(drawn_area(band) - (100 - layer.inner.Area)) < 1e-3, i
         sides = FDMPlate._sides_node(layer, (1, 1, 1))  # closed along the contours by quads
-        assert drawn_z(sides) == {round(layer.z - layer.height, 6), round(layer.z, 6)}
+        assert drawn_z(sides) == {z0, z1}
         assert polygon_sizes(sides) == {4}
+    # a region OCC tessellates with a stray node at the origin (all its triangles were lost) is drawn completely
     stray = Part.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data",
                                    "tessellate_origin_face.brep")).Faces[0]
     assert any(v.z < 1 for v in stray.tessellate(0.05)[0])  # OCC still adds the stray node
-    assert drawn_z(FDMPlate._faces_node([stray], (1, 1, 1))) == {23.5}
+    node = FDMPlate._area_node(FDMPlate._rings(stray), 23.5, (1, 1, 1))
+    assert drawn_z(node) == {23.5} and abs(drawn_area(node) - stray.Area) < 1e-3, (drawn_area(node), stray.Area)
+    # thin part without inner area: the whole part is wall, nothing sticks out of it
+    thin = FDMSlicer.make_inner(FDMSlicer.Layer(0.2, 0.2, [Part.makePolygon(
+        [V(0, 0, 0.1), V(8, 0, 0.1), V(8, 0.6, 0.1), V(0, 0.6, 0.1), V(0, 0, 0.1)])]), 2, 0.46)
+    node = FDMPlate._cut_layer(thin, 0)  # kept: Coin frees the children with their parent
+    assert thin.inner is None and abs(drawn_area(named(node, "fdmregion_0_wall")) - 4.8) < 1e-6
+    # an empty region shows no grey: the band stays the band, the region itself is nearly see-through
+    FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [0, 0], "from": "sparse", "kind": "empty"}])
+    FDMPipeline.invalidate(plate, "edit")
+    emptied = FDMPipeline.run(plate, "edit", settings)[25]
+    node = FDMPlate._cut_layer(emptied, 25)
+    assert abs(drawn_area(named(node, "fdmregion_25_wall")) - (100 - emptied.inner.Area)) < 1e-3
+    assert [k for k, _, _ in FDMSlicer.layer_regions(emptied, walls=False)] == ["empty"]
+    assert named(node, "fdmregion_25_0").getChild(0).transparency[0] > 0.8
+    FDMJob.set_region_overrides(plate, [])
+    FDMPipeline.invalidate(plate, "edit")
 
     # switching views: the nodes of a view are reused while the result stays the same object
     from types import SimpleNamespace
