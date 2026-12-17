@@ -16,9 +16,9 @@ from fdm_models.process import Process
 calls = []
 FINE = ["cut_layers", "cut_walls", "cut_analyse", "path_infill", "path_support", "path_extras"]
 for name in FINE:
-    def counted(*args, _f=getattr(FDMSlicer, name), _n=name):
+    def counted(*args, _f=getattr(FDMSlicer, name), _n=name, **kw):
         calls.append(_n)
-        return _f(*args)
+        return _f(*args, **kw)
     setattr(FDMSlicer, name, counted)
 
 doc = FreeCAD.newDocument("FDMPipelineTest")
@@ -84,6 +84,23 @@ try:
     assert calls[-6:] == FINE, calls
     FDMPipeline.invalidate()
     assert FDMPipeline.results == {}
+
+    # a region override redoes the infill of its layer only and keeps the support; same G-code as a full run
+    FDMPipeline.run(plate, "gcode", settings)
+    b = FDMPipeline.results[plate.Name]["cut"][25].sparse.BoundBox
+    FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [b.Center.x, b.Center.y], "from": "sparse",
+                                         "density": 40}])
+    FDMPipeline.invalidate(plate, "edit")
+    del calls[:]
+    seen = []
+    FDMSlicer.make_infill, made = (lambda layer, i, *a: seen.append(i) or made(layer, i, *a)), FDMSlicer.make_infill
+    part = FDMPipeline.run(plate, "gcode", settings)
+    FDMSlicer.make_infill = made
+    assert calls == ["path_infill", "path_extras"] and seen == [25], (calls, seen)
+    FDMPipeline.invalidate(plate)
+    assert FDMPipeline.run(plate, "gcode", settings) == part
+    FDMJob.set_region_overrides(plate, [])
+    FDMPipeline.invalidate()
 
     # a change of the original model reaches the plate through its link
     FDMPipeline.install_observer()

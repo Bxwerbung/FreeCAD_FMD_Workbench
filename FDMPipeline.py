@@ -17,6 +17,8 @@ _used = {}    # plate.Name -> settings the cached results were made with
 voxel = True  # skins and overhangs on the voxel raster (fast) or exact (FDMSlicer.cut_analyse); set by the toolbar
 _used_voxel = {}  # plate.Name -> voxel the cached results were made with
 listeners = []  # callables run after the cache changed (toolbar stage bar)
+_edit_used = {}  # plate.Name -> region overrides the cached "edit" stage was made with
+_before_edit = {}  # plate.Name -> (overrides, infill, support results) from before the last override change
 
 # process field -> first stage it changes; fields not listed use their section's entry in SECTION_STAGE
 FIELD_STAGE = {"wall_loops": "walls", "top_shell_layers": "cut", "bottom_shell_layers": "cut",
@@ -63,7 +65,50 @@ def _gcode(plate, settings, layers):
 def _edit(plate, settings, before):
     import FDMJob
     import FDMSlicer
-    return FDMSlicer.apply_overrides(_copy_layers(before), FDMJob.region_overrides(plate))
+    _edit_used[plate.Name] = FDMJob.region_overrides(plate)
+    return FDMSlicer.apply_overrides(_copy_layers(before), _edit_used[plate.Name])
+
+
+def _override_changes(plate):
+    """(layers whose overrides changed, whether an overhang override changed) since the results kept in
+    _before_edit, or None when there are none to compare with."""
+    import FDMSlicer
+    kept = _before_edit.get(plate.Name)
+    if kept is None:
+        return None
+    old, new = kept[0], _edit_used[plate.Name]
+    changed = [o for o in old if o not in new] + [o for o in new if o not in old]
+    overhang = any(o["from"] in FDMSlicer.OVERHANG_KINDS or o.get("kind") in FDMSlicer.OVERHANG_KINDS
+                   for o in changed)
+    return {o["layer"] for o in changed}, overhang
+
+
+def _infill(plate, settings, before):
+    """Infill; after a region override change only the layers it touches, the others keep their paths."""
+    import FDMSlicer
+    layers, changes = _copy_layers(before), _override_changes(plate)
+    if changes is None:
+        return FDMSlicer.path_infill(layers, settings[1])
+    old = _before_edit[plate.Name][1]
+    for i, layer in enumerate(layers):
+        if i not in changes[0]:
+            layer.paths = list(old[i].paths)
+    return FDMSlicer.path_infill(layers, settings[1], only=changes[0])
+
+
+def _support(plate, settings, before):
+    """Support; after a region override change that leaves the overhangs alone the old support is kept
+    (it only depends on the overhangs and the contours)."""
+    import FDMSlicer
+    layers, changes = _copy_layers(before), _override_changes(plate)
+    kept = _before_edit.get(plate.Name)
+    if changes is None or changes[1] or kept[2] is None:
+        return FDMSlicer.path_support(layers, settings[1])
+    infill, support = kept[1], kept[2]
+    for layer, a, b in zip(layers, infill, support):
+        layer.support = b.support
+        layer.paths += b.paths[len(a.paths):]  # what the support stage added after the infill
+    return layers
 
 
 def _cut(plate, settings, before):
@@ -72,7 +117,7 @@ def _cut(plate, settings, before):
 
 
 _RUN = {"layers": _layers, "walls": _slicer("cut_walls"), "cut": _cut, "edit": _edit,
-        "infill": _slicer("path_infill"), "support": _slicer("path_support"), "paths": _slicer("path_extras"),
+        "infill": _infill, "support": _support, "paths": _slicer("path_extras"),
         "gcode": _gcode}
 
 
@@ -143,11 +188,18 @@ def invalidate(plate=None, from_stage=None):
     if plate is None:
         results.clear()
         _used.clear()
+        _before_edit.clear()
     elif from_stage is None:
         results.pop(plate.Name, None)
         _used.pop(plate.Name, None)
+        _before_edit.pop(plate.Name, None)
     else:
         done = results.get(plate.Name, {})
+        if from_stage == "edit":  # a region override: keep infill and support to reuse unchanged layers
+            if "infill" in done and plate.Name in _edit_used:
+                _before_edit[plate.Name] = (_edit_used[plate.Name], done["infill"], done.get("support"))
+        elif STAGES.index(from_stage) <= STAGES.index("support"):
+            _before_edit.pop(plate.Name, None)
         for stage in STAGES[STAGES.index(from_stage):]:
             done.pop(stage, None)
     _notify()

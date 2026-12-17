@@ -342,12 +342,15 @@ def _plain(layer):
         and not layer.bridges and not layer.custom
 
 
-def path_infill(layers, process):
-    """Infill of all layers; a plain layer whose walls come from the same source as the plain layer two
-    below (same angle) takes that layer's infill shifted up."""
+def path_infill(layers, process, only=None):
+    """Infill of all layers (only: of these layer indices, the others keep their paths); a plain layer whose
+    walls come from the same source as the plain layer two below (same angle) takes that layer's infill
+    shifted up."""
     with _Progress("progress.infill", len(layers)) as bar:
         for i, (layer, width) in enumerate(zip(layers, _widths(layers, process))):
             bar.tick()
+            if only is not None and i not in only:
+                continue
             if i >= 2 and _plain(layer) and _plain(layers[i - 2]) and layer.same is not None \
                     and layer.same in (layers[i - 2].same, i - 2):
                 shift = _shift(layers[i - 2], layer)
