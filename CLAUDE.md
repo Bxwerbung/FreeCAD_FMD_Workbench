@@ -28,6 +28,9 @@
 - Die Funktion nimmt den JSON-Pfad als Parameter, damit Tests eigene Testdateien nutzen können und die echte Benutzerkonfiguration unberührt bleibt.
 - Geplant: echte JSON-Datei außerhalb des Mod-Ordners, da Updates den Ordner ersetzen können.
 
+## Offene Punkte
+- Alles, was noch fehlt oder bewusst liegen geblieben ist (Plan F Schritt 2/3, Bool-Ansicht, Geschwindigkeit), mit Grund: `docs/open_points.md`. Dort weitermachen und erledigte Punkte streichen.
+
 ## Ideen
 - Slicer-Pipeline, Mischansatz: exakte Umrisse (`slice()`) für Druckwege, Octree für Analyse (Überhang, Brücke, Decken, Stützen): `docs/slicer_pipeline.md`.
 
