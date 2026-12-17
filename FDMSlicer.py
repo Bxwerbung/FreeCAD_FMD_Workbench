@@ -95,27 +95,43 @@ def simplify_ring(xy, tol=RESOLUTION):
     return np.vstack([first, second[1:-1]])
 
 
+def _first_round(xy):
+    """Points of a closed polyline up to where it comes back to its start; all of them if it never does."""
+    import numpy as np
+    back = np.flatnonzero(np.abs(xy[1:] - xy[0]).max(axis=1) < 1e-4)
+    return xy[:back[0] + 1] if len(back) else xy
+
+
 def contours(mesh, z, cut=None):
     """Closed contours of mesh in the plane at height z: (Part wires, (n, 2) point arrays).
     cut: mesh.crossSections result for z when already made (all layers in one call is much faster).
     Open polylines are dropped. A plane lying exactly in a flat face of the mesh cuts it into open pieces,
-    so then the cut is redone a tiny bit higher or lower (the contours still go to z)."""
+    or into a loop running round twice (a step in a chimney: Path.Area then fills the hole inside), so then
+    the cut is redone a tiny bit higher or lower (the contours still go to z)."""
+    import numpy as np
     import Part
+
+    def bad(p):
+        if len(p) < 3 or p[0].distanceToPoint(p[-1]) > CLOSE_TOLERANCE:
+            return True
+        xy = np.array([(q.x, q.y) for q in p[:-1]])
+        return len(_first_round(xy)) < len(xy)
+
     best = None
     for dz in (0.0, CUT_SHIFT, -CUT_SHIFT):
         if dz or cut is None:
             cut = mesh.crossSections([((0, 0, z + dz), (0, 0, 1))], 1e-6, True)[0]
-        open_ = sum(1 for p in cut if len(p) < 3 or p[0].distanceToPoint(p[-1]) > CLOSE_TOLERANCE)
-        if best is None or open_ < best[0]:
-            best = (open_, cut)
-        if not open_:
+        count = sum(1 for p in cut if bad(p))
+        if best is None or count < best[0]:
+            best = (count, cut)
+        if not count:
             break
     wires, rings = [], []
     for points in best[1]:
         if len(points) < 3 or points[0].distanceToPoint(points[-1]) > CLOSE_TOLERANCE:
             continue  # still open: the mesh has a hole here (not watertight)
-        import numpy as np
-        ring = simplify_ring(np.array([(p.x, p.y) for p in points[:-1]]))  # fewer points: every later step is faster
+        # still running round twice: one round of it; fewer points: every later step is faster
+        ring = simplify_ring(_first_round(np.array([(p.x, p.y) for p in points[:-1]])))
         if len(ring) < 3:
             continue
         # mesh points are float32: put them exactly on z, or Path.Area treats the contour as non-planar

@@ -392,3 +392,19 @@ reg = FDMSlicer.region(wires)
 assert reg is not None and reg.Area > 75, [len(r) for r in rings]  # 314 or 78 mm² (either side), not empty
 assert all(abs(w.BoundBox.ZMin - 8.5) < 1e-9 for w in wires)  # contours stay at the asked height
 print("test_slicer flat face cut: ok")
+
+# --- a cut whose outer loop runs round twice (Benchy chimney step): cut again, the hole stays open ---
+tube = Part.makeCylinder(10, 10).cut(Part.makeCylinder(4, 10))
+mesh = MeshPart.meshFromShape(Shape=tube, LinearDeflection=0.01, AngularDeflection=0.3)
+cut = mesh.crossSections([((0, 0, 5), (0, 0, 1))], 1e-6, True)[0]
+outer = max(cut, key=lambda p: max(q.x for q in p))
+twice = [outer[:-1] + outer if p is outer else p for p in cut]
+assert FDMSlicer.region(FDMSlicer.contours(mesh, 5, cut)[0]).Faces[0].Wires.__len__() == 2  # plain cut: hole
+wires, rings = FDMSlicer.contours(mesh, 5, twice)
+reg = FDMSlicer.region(wires)
+assert len(reg.Faces) == 1 and len(reg.Faces[0].Wires) == 2, [len(r) for r in rings]
+assert abs(reg.Area - math.pi * (100 - 16)) < 1, reg.Area
+# when every cut runs round twice, one round of it is kept
+xy = np.array([(1, 0), (0, 1), (-1, 0), (0, -1)] * 2, dtype=float)
+assert len(FDMSlicer._first_round(xy)) == 4 and len(FDMSlicer._first_round(xy[:4])) == 4
+print("test_slicer double round cut: ok")
