@@ -83,6 +83,28 @@ try:
         assert [extra for _, extra in walls] == ([] if n == 0 else [n]), walls  # no walls: no band to click
         assert n == 0 or abs(walls[0][0] - (100 - side(n))) < 1e-3, walls
         assert ("solid_infill" in {k for _, k in layer.paths}) == (n < loops)
+
+    # side panel of a wall band: a wall count field; Apply stores the override for the clicked island
+    from PySide import QtWidgets
+    import FDMRegions
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    FDMJob.set_region_overrides(plate, [])
+    layers = FDMPipeline.run(plate, "edit", settings)
+    n = next(k for k, (kind, _, _) in enumerate(FDMSlicer.layer_regions(layers[25])) if kind == "wall")
+    stored, point = [], (c.x - 4.9, c.y)
+    kept = FDMRegions._layers, FDMRegions._plate, FDMRegions._selected, FDMRegions._store, FDMRegions._process
+    FDMRegions._layers, FDMRegions._plate, FDMRegions._selected = layers, plate, (25, n, point, None)
+    FDMRegions._store, FDMRegions._process = stored.append, lambda: settings[1]
+    try:
+        page = FDMRegions._form()
+        spin = page.findChild(QtWidgets.QSpinBox)
+        assert spin.value() == loops
+        spin.setValue(3)
+        page.findChildren(QtWidgets.QPushButton)[0].click()  # Apply
+    finally:
+        (FDMRegions._layers, FDMRegions._plate, FDMRegions._selected, FDMRegions._store,
+         FDMRegions._process) = kept
+    assert stored == [[{"layer": 25, "point": list(point), "from": "wall", "walls": 3}]], stored
     FDMJob.set_region_overrides(plate, [{"layer": 25, "point": [c.x, c.y], "from": "sparse", "kind": "bridge",
                                          "angle": 30.0}])
 

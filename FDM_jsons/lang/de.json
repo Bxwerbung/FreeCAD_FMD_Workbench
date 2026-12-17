@@ -87,6 +87,8 @@
   "region.overhang": "Überhang (mit Stützen)",
   "region.none": "Überhang ohne Stützen",
   "region.empty": "Leer (nicht drucken)",
+  "region.wall": "Wand",
+  "region.walls": "Wandanzahl",
   "panel.path": "Weg",
   "path.length": "Weglänge",
   "path.part": "Wegteil",

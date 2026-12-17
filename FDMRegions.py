@@ -77,6 +77,8 @@ def _form():
     form = QtWidgets.QFormLayout(page)
     form.addRow(tr("region.layer"), QtWidgets.QLabel(f"{layer_index + 1}  (Z {layer.z:.2f} mm)"))
     form.addRow(tr("region.area"), QtWidgets.QLabel(f"{face.Area:.1f} mm²"))
+    if kind == "wall":
+        return _wall_form(page, form, layer_index, face, point, extra)
     choices = FDMSlicer.INFILL_KINDS if kind in FDMSlicer.INFILL_KINDS else FDMSlicer.OVERHANG_KINDS
     kinds = QtWidgets.QComboBox()
     kinds.addItems([tr("region." + k) for k in choices])
@@ -126,6 +128,27 @@ def _form():
 
     buttons = QtWidgets.QHBoxLayout()
     for key, action in (("region.apply", apply), ("region.reset", reset)):
+        button = QtWidgets.QPushButton(tr(key))
+        button.clicked.connect(action)
+        buttons.addWidget(button)
+    form.addRow(buttons)
+    return page
+
+
+def _wall_form(page, form, layer_index, face, point, extra):
+    """Wall band: its island's wall count (0 = no walls, the freed band becomes solid infill)."""
+    count = QtWidgets.QSpinBox()
+    count.setRange(0, 20)
+    count.setValue(extra if extra is not None else _process().strength.wall_loops)
+    form.addRow(tr("region.kind"), QtWidgets.QLabel(tr("region.wall")))
+    form.addRow(tr("region.walls"), count)
+
+    def apply():
+        override = {"layer": layer_index, "point": list(point), "from": "wall", "walls": count.value()}
+        _store(_without(layer_index, face) + [override])
+
+    buttons = QtWidgets.QHBoxLayout()
+    for key, action in (("region.apply", apply), ("region.reset", lambda: _store(_without(layer_index, face)))):
         button = QtWidgets.QPushButton(tr(key))
         button.clicked.connect(action)
         buttons.addWidget(button)
