@@ -163,7 +163,7 @@ _scrub = None        # SoSeparator for the partly printed top layer and the nozz
 _moves = {}          # layer index -> print_moves of the sliced view; slider steps must not re-order paths
 _built = {}          # view name -> (result, width, offset, shown_colors, layer nodes, layer_z): switching back reuses the nodes
 shown_colors = None  # "#RRGGBB" per nozzle while the views show the nozzles, None: the kinds of paths and regions
-_model_state = {}    # link name -> (Visibility, Transparency, Selectable) before the models were changed
+_model_state = {}    # (document, link name) -> (Visibility, Transparency, Selectable) before the models were changed
 
 
 def _lines_node(polylines, color):
@@ -470,17 +470,44 @@ def _set_models(name):
     regions), hidden otherwise; the old state comes back."""
     for link in _links():
         vo = link.ViewObject
-        if link.Name not in _model_state:
-            _model_state[link.Name] = (vo.Visibility, vo.Transparency, getattr(vo, "Selectable", True))
-        visibility, transparency, selectable = _model_state[link.Name]
+        key = link.Document.Name, link.Name
+        if key not in _model_state:
+            _model_state[key] = _look(vo)
+        visibility, transparency, selectable = _model_state[key]
         vo.Visibility = visibility and name in ("model", "cut")
         vo.Transparency = max(transparency, MODEL_TRANSPARENCY) if name == "cut" else transparency
         if hasattr(link, "FaceNozzles"):
             _color_faces(link, vo.getElementColors())
         if hasattr(vo, "Selectable"):
             vo.Selectable = selectable and name != "cut"
-    if name == "model":
-        _model_state.clear()
+        if name == "model":
+            del _model_state[key]
+
+
+def _look(vo):
+    return vo.Visibility, vo.Transparency, getattr(vo, "Selectable", True)
+
+
+def own_look(doc):
+    """Give the models of doc the look they have without a stage view, e.g. while saving: else the file keeps them
+    hidden for good. Returns a function that puts the look of the view back."""
+    def put(looks):
+        for vo, (visibility, transparency, selectable) in looks:
+            vo.Visibility, vo.Transparency = visibility, transparency
+            if hasattr(vo, "Selectable"):
+                vo.Selectable = selectable
+
+    changed = [(link.ViewObject, _model_state[doc.Name, link.Name]) for link in _links(doc)
+               if (doc.Name, link.Name) in _model_state]
+    shown = [(vo, _look(vo)) for vo, _ in changed]
+    put(changed)
+    return lambda: put(shown)
+
+
+def forget(doc):
+    """doc is being closed: another one with the same names must not get its state."""
+    for key in [k for k in _model_state if k[0] == doc.Name]:
+        del _model_state[key]
 
 
 def show_view(name, result=None, width=0.4, offset=(0.0, 0.0), colors=None):

@@ -181,7 +181,7 @@ finally:
 from types import SimpleNamespace
 vo = SimpleNamespace(Visibility=True, Transparency=0, Selectable=True)
 links = FDMPlate._links
-FDMPlate._links = lambda: [SimpleNamespace(Name="Link", ViewObject=vo)]
+FDMPlate._links = lambda: [SimpleNamespace(Name="Link", Document=SimpleNamespace(Name="Doc"), ViewObject=vo)]
 try:
     FDMPlate._set_models("cut")
     assert vo.Visibility and vo.Transparency == FDMPlate.MODEL_TRANSPARENCY and not vo.Selectable

@@ -39,6 +39,8 @@
   "cmd.nozzle.tooltip": "Chooses the nozzle (filament and color) that prints the selected models",
   "cmd.colorface.menu": "Color face",
   "cmd.colorface.tooltip": "Switch on, then click faces and choose the nozzle that prints them. Esc ends it.",
+  "cmd.colorthisface.menu": "Color this face",
+  "cmd.colorthisface.tooltip": "Chooses the nozzle that prints the clicked face",
   "nozzle.like_model": "Like the model",
   "msg.faces_moved": "{model} was changed. {count} colored face(s) assigned anew, please check.",
   "msg.faces_lost": "{model} was changed. {count} colored face(s) not found again, they are printed like the model. Please color them again.",

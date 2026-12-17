@@ -58,7 +58,12 @@ class FDM(Workbench):
     def ContextMenu(self, recipient):
         # right-click on models in the 3D view: choose the nozzle, move with the dragger, toggle auto-drop, centre
         import FDMGui  # names imported at the top of InitGui are not visible inside methods
-        if recipient == "View" and FDMGui.selected_models():
+        if recipient != "View":
+            return
+        FDMGui.FDMColorThisFaceCommand.face = FDMGui.face_under_mouse()
+        if FDMGui.FDMColorThisFaceCommand.face is not None:
+            self.appendContextMenu("", ["Separator", "FDM_ColorThisFace"])
+        if FDMGui.selected_models():
             self.appendContextMenu("", ["Separator", "FDM_Nozzle", "FDM_Move", "FDM_AutoDrop", "FDM_Center"])
 
     def GetClassName(self):

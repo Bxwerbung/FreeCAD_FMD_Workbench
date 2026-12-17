@@ -224,7 +224,8 @@ def invalidate(plate=None, from_stage=None):
 PROP_STAGE = {"RegionOverrides": "edit", "PathEdits": "gcode", "Group": "edit"}
 # layer sketch properties that change the print; the Shape follows every edit of the geometry on recompute
 SKETCH_PROPS = {"Shape", "Placement", "RegionKind", "ZFrom", "ZTo", "Density", "BridgeAngle"}
-NO_EFFECT = {"Visibility", "Label", "Label2"}  # properties that do not change the print; views toggle Visibility
+# properties that do not change the print; views toggle Visibility and ColoredElements (how colored faces look)
+NO_EFFECT = {"Visibility", "Label", "Label2", "ColoredElements"}
 
 
 class _ModelObserver:

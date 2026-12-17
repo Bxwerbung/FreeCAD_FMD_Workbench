@@ -39,6 +39,8 @@
   "cmd.nozzle.tooltip": "Legt fest, mit welcher Düse (Filament und Farbe) die gewählten Modelle gedruckt werden",
   "cmd.colorface.menu": "Fläche einfärben",
   "cmd.colorface.tooltip": "Einschalten, dann Flächen anklicken und die Düse wählen, die sie druckt. Esc beendet.",
+  "cmd.colorthisface.menu": "Diese Fläche einfärben",
+  "cmd.colorthisface.tooltip": "Wählt die Düse, die die angeklickte Fläche druckt",
   "nozzle.like_model": "Wie das Modell",
   "msg.faces_moved": "{model} wurde geändert. {count} eingefärbte Fläche(n) neu zugeordnet, bitte prüfen.",
   "msg.faces_lost": "{model} wurde geändert. {count} eingefärbte Fläche(n) nicht wiedergefunden, sie werden wie das Modell gedruckt. Bitte neu einfärben.",

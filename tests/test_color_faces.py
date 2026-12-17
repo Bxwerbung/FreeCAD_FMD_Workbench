@@ -25,6 +25,16 @@ def settle():
         QtWidgets.QApplication.processEvents()
 
 
+def fit():
+    """Look at the models from above; waits until the camera has arrived."""
+    Gui.ActiveDocument.ActiveView.viewTop()
+    Gui.SendMsgToActiveView("ViewFit")
+    end = QtCore.QElapsedTimer()
+    end.start()
+    while end.elapsed() < 1000:
+        settle()
+
+
 def click(point, entry):
     """Click the model at a 3D point, choose the menu entry with that index (None: no menu may open)."""
     view = Gui.ActiveDocument.ActiveView
@@ -88,9 +98,7 @@ try:
     doc.recompute()
     settle()
     view = Gui.ActiveDocument.ActiveView
-    view.viewTop()
-    Gui.SendMsgToActiveView("ViewFit")
-    settle()
+    fit()
     colors = [n.color for n in FDMGui._printer().nozzles]
     if len(colors) < 2:  # the chosen printer has one nozzle: use the first one with several
         import fdm_models
@@ -159,9 +167,7 @@ try:
     assert shown(link) == {"Face6": (*blue, 1.0)}, shown(link)
     # back to the color of the model
     view = Gui.ActiveDocument.ActiveView
-    view.viewTop()
-    Gui.SendMsgToActiveView("ViewFit")
-    settle()
+    fit()
     assert FDMSelection.on_pick is not None
     click(link.Placement.multVec(V(10, 10, 20)), 0)
     assert FDMJob.face_nozzles(link) == [] and shown(link) == {}, shown(link)
@@ -171,6 +177,74 @@ try:
     assert FDMSelection.on_pick is None and not any(a.isChecked() for a in command.getAction())
     click(link.Placement.multVec(V(10, 10, 20)), None)
     assert FDMGui.selected_models() == [link]
+    # right click on a face: entry in the context menu, no switch needed
+    Gui.Selection.clearSelection()
+    widget = view.graphicsView().viewport()
+    x, y = view.getPointOnViewport(link.Placement.multVec(V(10, 10, 20)))
+    pos = QtCore.QPointF(x / widget.devicePixelRatioF(), widget.height() - 1 - y / widget.devicePixelRatioF())
+    steps = []
+
+    def answer():
+        menu = QtWidgets.QApplication.activePopupWidget()
+        names = [a.text().replace("&", "") for a in menu.actions()] if menu is not None else None
+        steps.append(names)
+        if names is None or len(steps) > 2:
+            return
+        QtCore.QTimer.singleShot(400, answer)
+        if len(steps) == 1:
+            entry = menu.actions()[names.index(FDMGui.tr("cmd.colorthisface.menu"))]
+            menu.close()
+            entry.trigger()
+        else:
+            steps.append([s.SubElementNames for s in Gui.Selection.getSelectionEx("", 0)])
+            menu.actions()[2].trigger()
+            menu.close()
+
+    QtCore.QTimer.singleShot(600, answer)
+    for kind, button, buttons in ((QtCore.QEvent.MouseMove, QtCore.Qt.NoButton, QtCore.Qt.NoButton),
+                                  (QtCore.QEvent.MouseButtonPress, QtCore.Qt.RightButton, QtCore.Qt.RightButton),
+                                  (QtCore.QEvent.MouseButtonRelease, QtCore.Qt.RightButton, QtCore.Qt.NoButton)):
+        QtWidgets.QApplication.sendEvent(widget, QtGui.QMouseEvent(
+            kind, pos, QtCore.QPointF(widget.mapToGlobal(pos.toPoint())), button, buttons, QtCore.Qt.NoModifier))
+        settle()
+    end = QtCore.QElapsedTimer()
+    end.start()
+    while end.elapsed() < 2000:
+        settle()
+    assert [(f["face"], f["nozzle"]) for f in FDMJob.face_nozzles(link)] == [("Face6", 2)], steps
+    assert steps[2] == [("Face6",)] and FDMSelection.on_pick is None, steps  # only the face was highlighted
+    # how colored faces look does not change the print: switching view and color keeps the sliced result
+    import FDMPipeline
+    plate = FDMGui._plate()
+    for o in (doc.getObject(n) for n in ("FDM_ModelLink001", "FDM_ModelLink002", "FDM_ModelLink003")):
+        FDMJob.models_folder(plate).removeObject(o)
+    prefs.SetString("Mode", "auto")
+    FDMGui.set_view("sliced")
+    settle()
+    first = FDMPipeline.results[plate.Name]["paths"]
+    for view_name in ("cut", "sliced", "model", "cut", "gcode", "sliced"):
+        FDMGui.set_view(view_name)
+        for i in (1, 0):
+            FDMGui._boxes["Color"].setCurrentIndex(i)
+            settle()
+        assert FDMPipeline.results[plate.Name].get("paths") is first, view_name
+    # saved in a stage view: the file has the models as they are in the model view, the view itself stays
+    for view_name in ("sliced", "cut"):
+        FDMGui.set_view(view_name)
+        look = link.ViewObject.Visibility, link.ViewObject.Transparency
+        Gui.runCommand("Std_Save")
+        settle()
+        assert (link.ViewObject.Visibility, link.ViewObject.Transparency) == look, view_name
+        assert not Gui.getDocument(doc.Name).Modified, view_name
+        FreeCAD.closeDocument(doc.Name)
+        doc = FreeCAD.openDocument(path)
+        settle()
+        link, plate = doc.getObject("FDM_ModelLink"), FDMGui._plate()
+        assert link.ViewObject.Visibility and link.ViewObject.Transparency == 0, view_name
+        assert doc.getObject("FDM_Models").ViewObject.Visibility, view_name
+        FDMGui.set_view("model")
+        settle()
+        assert link.ViewObject.Visibility and link.ViewObject.Selectable, view_name
     # another view and leaving the workbench end it too; the faces lose their color with the workbench
     FDMJob.set_face_nozzle(link, "Face6", 2)
     settle()

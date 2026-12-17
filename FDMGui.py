@@ -271,6 +271,42 @@ class FDMColorFaceCommand:
         pick_faces(bool(checked))
 
 
+def face_under_mouse():
+    """(link, document name, object name, sub-name, point) of the model face the mouse is on, else None."""
+    import FDMSelection
+    over = Gui.Selection.getPreselection()
+    if setting("View") != "model" or not over.ObjectName or not over.SubElementNames:
+        return None
+    sub = over.SubElementNames[0]
+    link = FDMSelection.model_link(FreeCAD.getDocument(over.DocumentName), over.ObjectName, sub)
+    if link is None or not sub.rpartition(".")[2].startswith("Face"):
+        return None
+    return link, over.DocumentName, over.ObjectName, sub, over.PickedPoints[0]
+
+
+class FDMColorThisFaceCommand:
+    """Context menu of the 3D view: nozzle of the face that was right-clicked, without the switch FDM_ColorFace."""
+
+    face = None  # face_under_mouse when the context menu opened; the mouse is elsewhere when an entry is chosen
+
+    def GetResources(self):
+        return {"MenuText": tr("cmd.colorthisface.menu"), "ToolTip": tr("cmd.colorthisface.tooltip")}
+
+    def IsActive(self):
+        return self.face is not None
+
+    def Activated(self):
+        import FDMSelection
+        link, doc, obj, sub, point = self.face
+        before, FDMSelection.on_pick = FDMSelection.on_pick, lambda *_: None  # highlight the face, not the model
+        try:
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(doc, obj, sub)
+            _face_picked(link, sub, point)
+        finally:
+            FDMSelection.on_pick = before
+
+
 _escape = None  # event filter that ends picking faces
 
 
@@ -352,7 +388,27 @@ def _bed_warning(plate, filaments):
 
 
 class _ColorObserver:
-    """Colors the models of a document that was opened or brought to the front."""
+    """Colors the models of a document that was opened or brought to the front, saves them without the changes of the
+    stage views."""
+
+    def __init__(self):
+        self.saving = {}  # document name -> function that ends own_look
+
+    def slotStartSaveDocument(self, doc, path):
+        import FDMPlate
+        self.saving[doc.Name] = FDMPlate.own_look(doc)
+
+    def slotFinishSaveDocument(self, doc, path):
+        put_back = self.saving.pop(doc.Name, None)
+        if put_back is not None:
+            gui_doc = Gui.getDocument(doc.Name)
+            modified = gui_doc.Modified
+            put_back()
+            gui_doc.Modified = modified  # else the file just saved counts as changed
+
+    def slotDeletedDocument(self, doc):
+        import FDMPlate
+        FDMPlate.forget(doc)
 
     def slotActivateDocument(self, doc):
         _color_models_later()
@@ -864,6 +920,7 @@ Gui.addCommand("FDM_Move", FDMMoveCommand())
 Gui.addCommand("FDM_Center", FDMCenterCommand())
 Gui.addCommand("FDM_Nozzle", FDMNozzleCommand())
 Gui.addCommand("FDM_ColorFace", FDMColorFaceCommand())
+Gui.addCommand("FDM_ColorThisFace", FDMColorThisFaceCommand())
 Gui.addCommand("FDM_Slice", FDMSliceCommand())
 Gui.addCommand("FDM_NextStage", FDMNextStageCommand())
 Gui.addCommand("FDM_ExportGcode", FDMExportGcodeCommand())
@@ -883,6 +940,7 @@ COMMAND_KEYS = {
     "FDM_Center": "cmd.center",
     "FDM_Nozzle": "cmd.nozzle",
     "FDM_ColorFace": "cmd.colorface",
+    "FDM_ColorThisFace": "cmd.colorthisface",
     "FDM_Slice": "cmd.slice",
     "FDM_NextStage": "cmd.nextstage",
     "FDM_ExportGcode": "cmd.gcode",

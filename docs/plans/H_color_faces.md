@@ -14,6 +14,9 @@ Status: Alle 3 Schritte umgesetzt. Am Drucker noch nicht getestet. Stand 2026-12
   - In einer Baugruppe (`App::Part`) enthält `face` den Pfad zum Einzelteil (`Teil.Face6`).
   - Die Flächenfarben am Link gehören ganz der Werkbank: Von Hand am Link gesetzte gehen beim Einfärben verloren.
     Am Original bleibt alles, wie es ist.
+  - Ohne den Schalter: Rechtsklick auf die Fläche, „Diese Fläche einfärben“ (`FDM_ColorThisFace`).
+  - Die Flächenfarbe in der Anzeige steht am Link in `ColoredElements`. Das gehört in `FDMPipeline.NO_EFFECT`, sonst
+    verwirft jeder Wechsel in die Boolisch-Ansicht das Slice-Ergebnis.
 - **Schritt 3:** `FDMJob.located_faces` sucht die Flächen nach einer Änderung, `update_faces` speichert das Ergebnis,
   aufgerufen aus `FDMGui._update_faces`. Gespeichert sind dafür Punkt, Richtung (`normal`) und Größe (`area`). Der Punkt
   allein reichte nicht: Er geht verloren, wenn das Teil höher wird oder dort eine Bohrung entsteht. Die internen
