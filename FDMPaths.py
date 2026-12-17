@@ -14,7 +14,7 @@ import FDMPlate
 from FDMi18n import tr
 
 MARK_COLOR = (1.0, 1.0, 1.0)
-KINDS = [k for k in FDMPlate.KIND_COLORS if k != "travel"]
+KINDS = [k for k in FDMPlate.KIND_COLORS if k not in ("travel", "prime_tower")]
 
 _plate = None
 _view = None

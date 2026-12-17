@@ -4,7 +4,7 @@ Fine stages: layers -> pattern -> edit -> walls -> infill -> support -> paths ->
 into regions (inner area, skins, overhangs, bridges), "edit" applies the region overrides of the plate and ends the
 Boolean pattern view, "walls" makes the wall loops of the (edited) pattern, "paths" ends the sliced view (skirt/brim,
 ironing); each stage adds to a copy of the layers of the stage before, so every cached stage keeps its own state.
-settings = (printer, process, filament), as FDMGui._slice_settings returns them. A run with other settings than
+settings = (printer, process, filaments), as FDMGui._slice_settings returns them (filaments: one per nozzle). A run with other settings than
 the cached ones drops only the stages from the earliest one a changed field affects (FIELD_STAGE).
 shortcut: results only live in RAM, a reopened document is sliced again; store them in the file if that gets slow.
 """
@@ -25,7 +25,7 @@ _before_edit = {}  # plate.Name -> {"overrides", "walls", "infill", "support"} f
 FIELD_STAGE = {"wall_loops": "pattern", "top_shell_layers": "pattern", "bottom_shell_layers": "pattern",
                "support_threshold_angle": "pattern", "seam_position": "gcode", "ironing_type": "paths"}
 SECTION_STAGE = {"quality": "layers", "strength": "infill", "speed": "gcode", "support": "support",
-                 "multimaterial": "gcode", "others": "paths"}
+                 "multimaterial": "paths", "others": "paths"}
 
 
 def _copy_layers(layers):
@@ -41,11 +41,9 @@ def _copy_layers(layers):
     return out
 
 
-def _slicer(name):
-    def stage(plate, settings, before):
-        import FDMSlicer
-        return getattr(FDMSlicer, name)(_copy_layers(before), settings[1])
-    return stage
+def _paths(plate, settings, before):
+    import FDMSlicer
+    return FDMSlicer.path_extras(_copy_layers(before), settings[1], getattr(settings[0], "dimensions", None))
 
 
 def _layers(plate, settings, _):
@@ -127,7 +125,7 @@ def _pattern(plate, settings, before):
 
 
 _RUN = {"layers": _layers, "pattern": _pattern, "edit": _edit, "walls": _partly("cut_walls", "walls", "walls"),
-        "infill": _partly("path_infill", "paths", "infill"), "support": _support, "paths": _slicer("path_extras"),
+        "infill": _partly("path_infill", "paths", "infill"), "support": _support, "paths": _paths,
         "gcode": _gcode}
 
 
@@ -138,6 +136,8 @@ def first_changed(old, new):
     stages = []
     if old[0] != new[0] or old[2] != new[2]:  # printer, filament: only the G-code uses them
         stages.append("gcode")
+        if getattr(old[0], "dimensions", None) != getattr(new[0], "dimensions", None):
+            stages.append("paths")  # place of the prime tower
     for section in SECTION_STAGE:
         a, b = getattr(old[1], section, None), getattr(new[1], section, None)
         if a == b:

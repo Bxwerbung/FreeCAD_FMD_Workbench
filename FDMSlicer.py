@@ -21,6 +21,10 @@ RASTER_MEMORY = 200_000_000  # bytes; voxel rasters of all layers are kept when 
 RESOLUTION = 0.0125  # mm; contours are simplified to this deviation (OrcaSlicer's "resolution" default)
 
 
+class SliceError(Exception):
+    """Slicing is not possible; the message is for the user."""
+
+
 @dataclass
 class Layer:
     z: float           # top of the layer, where the nozzle prints
@@ -50,6 +54,8 @@ class Layer:
     # rings above are then the outline of all of them together: skins, overhangs and support do not see the colors,
     # inner area and walls are made per part. Shared by the stage copies, never changed after slice_plate.
     parts: dict = field(default_factory=dict)
+    tools: list = field(default_factory=list)  # nozzles in print order (FDMTower); empty: only self.nozzle
+    tower: list = field(default_factory=list)  # (wire, nozzle, purge after a change?) of the prime tower (FDMTower)
     thin: list = field(default_factory=list)  # nozzles whose part here is too narrow for a wall (make_walls)
 
 
@@ -681,11 +687,14 @@ def path_support(layers, process):
     return layers
 
 
-def path_extras(layers, process):
-    """Skirt/brim and ironing."""
+def path_extras(layers, process, dimensions=None):
+    """Skirt/brim, ironing and, with several nozzles, their order and the prime tower on a plate of dimensions
+    (fdm_models.Dimensions, None: the default size)."""
     make_skirt_brim(layers, process.others, process.quality.initial_layer_line_width)
     make_ironing(layers, process.quality.ironing_type, process.quality.line_width)
-    return layers
+    import FDMTower
+    import fdm_models
+    return FDMTower.add(layers, process, dimensions or fdm_models.Dimensions())
 
 
 def path_stage(layers, process):

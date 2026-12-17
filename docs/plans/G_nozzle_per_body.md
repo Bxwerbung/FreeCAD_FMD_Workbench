@@ -1,6 +1,6 @@
 # G – Düse je Körper (mehrfarbig drucken)
 
-Status: Schritte 1 bis 3 umgesetzt, 4 und 5 offen. Stand 2026-12-17.
+Status: Schritte 1 bis 4 umgesetzt, 5 offen. Am Drucker noch nicht getestet. Stand 2026-12-17.
 
 **Schritt 4 ist durchgeplant**, die Fragen zum Wechselbefehl sind geklärt (siehe „Wechselablauf des Creator 5 Pro“).
 
@@ -15,7 +15,14 @@ Status: Schritte 1 bis 3 umgesetzt, 4 und 5 offen. Stand 2026-12-17.
   Überhang, Stütze). Innenfläche und Wände entstehen je Düse. Spalte bis 0,05 mm zwischen zwei Farben gelten als
   Berührung (`PART_GAP`). Welche Düse einen Weg druckt, sagt `FDMSlicer.nozzle_of`. Mit einer Düse ist `parts` leer und
   der G-Code unverändert. Ist eine Farbe irgendwo schmaler als eine Wand, kommt eine Warnung (`Layer.thin`).
-- **Export gesperrt**, sobald ein Modell nicht Düse 1 hat (`FDMGui._nozzle_problem`). Die Sperre fällt mit Schritt 4.
+- **Schritt 4:** `FDMTower.py` legt die Düsenreihenfolge je Schicht (`Layer.tools`) und den Reinigungsturm
+  (`Layer.tower`) in der Stufe `paths` fest. `FDMGcode._Writer.change` schreibt den Wechsel, `plan_heat` die
+  Heizbefehle, `_header` den Dateikopf. Der Start-Code kennt den Platzhalter `{tool}`.
+  - Der Turm hat je nach Höhe eine Mindesttiefe (`MIN_DEPTH`, geschätzt), damit er nicht kippt.
+  - Vor dem Wechsel fährt die alte Düse schon über den Turm, damit austretendes Filament dort landet.
+  - Passt der Turm nicht auf die Platte, bricht Slicen mit Meldung ab (`FDMSlicer.SliceError`).
+  - Beim Export warnt die Oberfläche, wenn sich die Betttemperaturen um mehr als 10 °C unterscheiden.
+- Die Exportsperre ist weg.
 
 ## Ziel
 Jeder Körper auf der Druckplatte bekommt eine Düse. Daraus folgen Filament und Farbe. Der G-Code wechselt die Düse

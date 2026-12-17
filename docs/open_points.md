@@ -19,8 +19,15 @@ getestet ist der Ablauf an einem Würfel.
 
 ## Plan G (`docs/plans/G_nozzle_per_body.md`)
 
-Düse und Farbe je Körper, G-Code mit Düsenwechsel. Schritte 1 bis 3 sind fertig, 4 und 5 offen. Der Wechselablauf
-des Creator 5 Pro ist geklärt und steht im Plan. Nächster Schritt: G-Code mit Düsenwechsel (4a).
+Düse und Farbe je Körper, G-Code mit Düsenwechsel. Schritte 1 bis 4 sind fertig, Schritt 5 (Ansicht nach Düse) ist offen. Der Wechselablauf
+des Creator 5 Pro ist geklärt und steht im Plan.
+
+Vor dem ersten echten Einsatz:
+1. **Am Drucker testen.** Beaufsichtigt, zwei kleine Würfel, zweimal dasselbe PLA in verschiedenen Farben.
+2. **Passendes Prozessprofil wählen.** Für den Creator 5 Pro sind es die mit `@FF C5`. Das Panel wählt beim
+   Druckerwechsel kein passendes aus und warnt auch nicht (`compatible_printers` wird nicht benutzt).
+3. **Temperatur ab der zweiten Schicht.** Filamente kennen nur die der ersten Schicht, Flashforge druckt PLA danach
+   5 °C heißer.
 
 ## Bool-Ansicht
 

@@ -97,7 +97,7 @@ KIND_COLORS = {
     "sparse_infill": (0.7, 0.2, 0.2), "solid_infill": (0.6, 0.3, 0.8),
     "bridge": (0.3, 0.5, 1.0), "support": (0.2, 0.8, 0.3),
     "skirt": (0.0, 0.7, 0.7), "brim": (0.0, 0.7, 0.7),
-    "ironing": (0.9, 0.5, 0.6), "travel": (0.6, 0.6, 0.6),
+    "ironing": (0.9, 0.5, 0.6), "prime_tower": (0.5, 0.5, 0.35), "travel": (0.6, 0.6, 0.6),
 }
 TUBE_SIDES = 8  # corners of the flat octagon cross-section
 
@@ -315,7 +315,10 @@ def _cut_layer(layer, index):
 def _sliced_layer(layer, width):
     import FDMGcode
     sep = coin.SoSeparator()
-    for kind, wires in layer_kinds(layer).items():
+    kinds = layer_kinds(layer)
+    if layer.tower:
+        kinds["prime_tower"] = [wire for wire, _, _ in layer.tower]
+    for kind, wires in kinds.items():
         tubes = [tube_mesh([tuple(p) for p in FDMGcode.wire_points(w)], width, layer.height) for w in wires]
         sep.addChild(_mesh_node(tubes, KIND_COLORS.get(kind, KIND_COLORS["travel"])))
     return sep
@@ -374,7 +377,7 @@ def _layer_nodes(name, result, width, offset):
     import FDMGcode
     nodes, below = [], 0.0
     for paths in FDMGcode.read_gcode(result):
-        z = max((p[2] for p in paths), default=below)
+        z = max((p[2] for p in paths if p[0] != "travel"), default=below)  # travels go up for a tool change
         nodes.append(_gcode_layer(paths, (z - below) or width / 2, offset))
         layer_z.append(z)
         below = z
@@ -512,7 +515,7 @@ def print_moves(layer, process, first):
     the first path of a layer may differ, carry the end position over if that matters."""
     import FDMGcode
     moves, pos = [], None
-    for group in FDMGcode.layer_groups(layer, process, first):
+    for group in [g for _, groups in FDMGcode.layer_steps(layer, process, first) for g in groups]:
         ordered, pos = FDMGcode.order_group(group, pos, process.quality.seam_position)
         moves += [(kind, width, [(p.x, p.y, p.z) for p in points]) for points, kind, width, _, _ in ordered]
     return moves

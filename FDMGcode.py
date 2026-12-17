@@ -9,6 +9,12 @@ RETRACT_LENGTH = 0.8   # mm of filament
 RETRACT_SPEED = 40.0   # mm/s
 RETRACT_MIN_TRAVEL = 1.0  # mm; shorter travels inside the part need no retraction
 Z_HOP = 0.0
+# tool change, read off a file sliced by Flashforge's own slicer (docs/plans/G_nozzle_per_body.md)
+CHANGE_RETRACT = 2.0   # mm of filament
+CHANGE_LIFT = 0.4      # mm the nozzle goes up for it
+CHANGE_TIME = 7.0      # s
+STANDBY_DROP = 100.0   # °C a waiting nozzle is kept cooler
+PREHEAT_TIME = 20.0    # s before its turn a waiting nozzle is heated again
 SEGMENT_DEFLECTION = 0.01  # mm; arcs from offsets are printed as short lines
 
 
@@ -38,16 +44,28 @@ def origin_offset(printer):
 
 
 class _Writer:
-    def __init__(self, offset, filament, process):
+    def __init__(self, offset, filaments, process, nozzle=1):
         self.lines = []
+        self.times = []     # estimated seconds since the start after each entry of lines
+        self.clock = 0.0
+        self.filaments = filaments  # one per nozzle
+        self.nozzle = nozzle        # number of the nozzle in use, from 1; the G-code counts from T0
+        self.changes = []   # (index in lines of the T command, old nozzle, new nozzle, time)
+        self.used = {}      # nozzle -> mm of filament printed
+        self.fan = False
         self.dx, self.dy = offset
-        self.filament = filament
         self.process = process
         self.pos = None  # current XY in plate coordinates
-        self.retracted = False
+        self.retracted = {}  # nozzle -> mm its filament is pulled back
 
-    def emit(self, text):
+    @property
+    def filament(self):
+        return self.filaments[self.nozzle - 1]
+
+    def emit(self, text, seconds=0.0):
         self.lines.append(text)
+        self.clock += seconds
+        self.times.append(self.clock)
 
     def xy(self, p):
         return f"X{p.x + self.dx:.3f} Y{p.y + self.dy:.3f}"
@@ -56,18 +74,66 @@ class _Writer:
         if self.pos is not None and self.pos.distanceToPoint(p) < 1e-6:
             return
         far = self.pos is None or self.pos.distanceToPoint(p) >= RETRACT_MIN_TRAVEL
-        if far and not self.retracted:
-            self.emit(f"G1 E-{RETRACT_LENGTH:.3f} F{RETRACT_SPEED * 60:.0f}")
-            self.retracted = True
-        self.emit(f"G0 {self.xy(p)} F{self.process.speed.travel_speed * 60:.0f}")
+        if far:
+            self.retract(RETRACT_LENGTH)
+        self.go(p)
+
+    def retract(self, length):
+        """Pull the filament back to length, if it is not already."""
+        missing = length - self.retracted.get(self.nozzle, 0.0)
+        if missing > 1e-9:
+            self.emit(f"G1 E-{missing:.3f} F{RETRACT_SPEED * 60:.0f}", missing / RETRACT_SPEED)
+            self.retracted[self.nozzle] = length
+
+    def go(self, p):
+        speed = self.process.speed.travel_speed
+        self.emit(f"G0 {self.xy(p)} F{speed * 60:.0f}", self.pos.distanceToPoint(p) / speed if self.pos is not None else 0.0)
         self.pos = p
+
+    def change(self, nozzle, z, point=None):
+        """Put on another nozzle above point (the purge on the prime tower; None: right here).
+        The printer fetches the head, applies its offset and returns to where it was. The T line must be nothing
+        but T and the number: the firmware compares the whole line."""
+        self.retract(CHANGE_RETRACT)
+        self.emit(f"G1 Z{z + CHANGE_LIFT:.3f} F600")
+        if point is not None:
+            self.go(point)
+        self.changes.append((len(self.lines), self.nozzle, nozzle, self.clock))
+        self.emit(f"T{nozzle - 1}", CHANGE_TIME)
+        self.nozzle = nozzle
+        self.emit(f"M109 S{self.filament.firstlayer_nozzle_tmp:.0f} T{nozzle - 1}")
+        self.emit("G90\nM83")  # whatever the printer's own change routine left behind
+        if self.fan:
+            self.emit("M106 S255")
+        if point is not None:
+            self.go(point)
+        self.emit(f"G1 Z{z:.3f} F600")
+
+    def plan_heat(self, begin):
+        """Insert the M104 lines for the nozzles not in use: cooler while waiting, hot again PREHEAT_TIME before
+        their turn, off after the last one. begin: index of the first line after the start code."""
+        import bisect
+        inserts, idle = [], {}
+        for index, old, new, time in self.changes:
+            temp = self.filaments[new - 1].firstlayer_nozzle_tmp
+            since, start = idle.pop(new, (None, 0.0))
+            if since is None or time - start > 2 * PREHEAT_TIME:  # a shorter break: it just stays hot
+                if since is not None:
+                    inserts.append((since, f"M104 S{max(0, temp - STANDBY_DROP):.0f} T{new - 1} ; waiting"))
+                at = bisect.bisect_left(self.times, time - PREHEAT_TIME)
+                inserts.append((min(index, max(at, begin, (since or 0) + 1)), f"M104 S{temp:.0f} T{new - 1} ; preheat"))
+            idle[old] = (index, time)
+        inserts += [(index, f"M104 S0 T{n - 1} ; not needed any more") for n, (index, _) in idle.items()
+                    if n != self.nozzle]
+        for index, text in sorted(inserts, key=lambda e: e[0], reverse=True):
+            self.lines.insert(index, text)
 
     def extrude_path(self, points, width, height, speed, flow=1.0):
         """Print along points (first point = start); travels there first. flow scales the extrusion."""
         self.travel(points[0])
-        if self.retracted:
-            self.emit(f"G1 E{RETRACT_LENGTH:.3f} F{RETRACT_SPEED * 60:.0f}")
-            self.retracted = False
+        back = self.retracted.pop(self.nozzle, 0.0)
+        if back:
+            self.emit(f"G1 E{back:.3f} F{RETRACT_SPEED * 60:.0f}", back / RETRACT_SPEED)
         speed = capped_speed(speed, width, height, self.filament.max_volumetric_flow)
         self.emit(f"G1 F{speed * 60:.0f}")
         for p in points[1:]:
@@ -75,7 +141,8 @@ class _Writer:
             if length < 1e-6:
                 continue
             e = flow * extrusion(length, width, height, self.filament.filament_diameter)
-            self.emit(f"G1 {self.xy(p)} E{e:.5f}")
+            self.emit(f"G1 {self.xy(p)} E{e:.5f}", length / speed)
+            self.used[self.nozzle] = self.used.get(self.nozzle, 0.0) + e
             self.pos = p
 
 
@@ -110,7 +177,7 @@ def path_parts(wire, tolerance=1e-6):
 
 # kinds without an own speed in process.json -> speed field used instead
 SPEED_FALLBACK = {"solid_infill": "inner_wall_speed", "bridge": "outer_wall_speed",
-                  "support": "sparse_infill_speed", "brim": "initial_layer_speed", "skirt": "initial_layer_speed"}
+                  "support": "sparse_infill_speed", "prime_tower": "inner_wall_speed", "brim": "initial_layer_speed", "skirt": "initial_layer_speed"}
 IRONING_SPEED = 30.0  # mm/s; shortcut: OrcaSlicer default, not in process.json yet
 FLOW = {"ironing": 0.1}  # extrusion factor per kind; ironing only smooths the surface
 
@@ -155,12 +222,31 @@ def _edits_by_wire(layer, edits):
     return out
 
 
-def layer_groups(layer, process, first, edits=None):
+def layer_steps(layer, process, first, edits=None):
+    """What each nozzle prints in a layer, in print order: [(nozzle, groups as from layer_groups)]. The first group
+    of a nozzle put on in this layer is its purge on the prime tower."""
+    import FDMTower
+    q = process.quality
+    width = q.initial_layer_line_width if first else q.line_width
+    speed = _speed("prime_tower", process.speed, first)
+    tools = layer.tools or (sorted(FDMTower.tools_of(layer)) if layer.parts else [layer.nozzle])
+    steps = []
+    for nozzle in tools:
+        tower = [[(w, "prime_tower", width, speed, None) for w, n, purge in layer.tower if n == nozzle and purge is p]
+                 for p in (True, False)]
+        groups = layer_groups(layer, process, first, edits, nozzle if layer.parts else None)
+        steps.append((nozzle, [g for g in tower if g] + groups))
+    return steps
+
+
+def layer_groups(layer, process, first, edits=None, nozzle=None):
     """Paths of one layer as groups in print order; each group is a list of (wire, kind, width, speed, edit).
     Order: skirt/brim, inner walls, outer wall (it leans on the inner ones, OrcaSlicer default), then
     infill, skins, bridges, support, ironing. Inside a group the order is free (see order_group).
     edits: {(kind, index): edit dict} of this layer (see FDMJob.path_edits): "delete", "kind", "speed",
-    "flow", "seam" [x, y]; edit is that dict or None."""
+    "flow", "seam" [x, y]; edit is that dict or None.
+    nozzle: only the paths this nozzle prints (None: all)."""
+    import FDMSlicer
     q, s = process.quality, process.speed
     width = q.initial_layer_line_width if first else q.line_width
     by_wire = _edits_by_wire(layer, edits) if edits else {}
@@ -168,7 +254,7 @@ def layer_groups(layer, process, first, edits=None):
 
     def add(key, wire, kind):
         e = by_wire.get(id(wire))
-        if e and e.get("delete"):
+        if e and e.get("delete") or nozzle is not None and FDMSlicer.nozzle_of(layer, wire, kind) != nozzle:
             return
         kind = (e or {}).get("kind", kind)
         speed = (e or {}).get("speed") or _speed(kind, s, first)
@@ -221,35 +307,81 @@ def order_group(group, pos, seam):
     return ordered, pos
 
 
-def make_gcode(layers, process, printer, filament, edits=None):
-    """Complete G-code text for the layers. edits: path edits per layer index, {i: {(kind, index): edit}}."""
-    temps = {"bed": f"{filament.firstlayer_headbed_tmp:.0f}", "nozzle": f"{filament.firstlayer_nozzle_tmp:.0f}",
-             # filament feed in mm/min at the filament's max volumetric flow, for purge lines
-             "max_e_feed": f"{filament.max_volumetric_flow / (math.pi * filament.filament_diameter ** 2 / 4) * 60:.0f}"}
-    w = _Writer(origin_offset(printer), filament, process)
+def make_gcode(layers, process, printer, filaments, edits=None):
+    """Complete G-code text for the layers. filaments: one per nozzle of the printer, or a single one for all.
+    edits: path edits per layer index, {i: {(kind, index): edit}}."""
+    steps = [layer_steps(layer, process, i == 0, (edits or {}).get(i)) for i, layer in enumerate(layers)]
+    used = sorted({nozzle for s in steps for nozzle, _ in s}) or [1]
+    if not isinstance(filaments, (list, tuple)):
+        filaments = [filaments] * max(used[-1], len(printer.nozzles))
+    start_nozzle = next((s[0][0] for s in steps if s), 1)
+    filament = filaments[start_nozzle - 1]
+    values = {"bed": f"{max(filaments[n - 1].firstlayer_headbed_tmp for n in used):.0f}",
+              "nozzle": f"{filament.firstlayer_nozzle_tmp:.0f}", "tool": str(start_nozzle - 1),
+              # filament feed in mm/min at the filament's max volumetric flow, for purge lines
+              "max_e_feed": f"{filament.max_volumetric_flow / (math.pi * filament.filament_diameter ** 2 / 4) * 60:.0f}"}
+    w = _Writer(origin_offset(printer), filaments, process, start_nozzle)
     w.emit(f"; generated by FreeCAD FDM workbench, process: {process.name}")
     w.emit(f"; layers: {len(layers)}")
     start = printer.start_gcode
-    for key, value in temps.items():  # replace, not format: user G-code may contain other braces
+    for key, value in values.items():  # replace, not format: user G-code may contain other braces
         start = start.replace("{" + key + "}", value)
     w.emit(start.rstrip())
     w.emit("G90 ; absolute XYZ\nM83 ; relative extrusion, the paths below need it")
+    if len(printer.nozzles) > 1:  # also when the start code names another nozzle; Flashforge's slicer repeats it too
+        w.emit(f"T{start_nozzle - 1}")
+        w.emit(f"M109 S{values['nozzle']} T{start_nozzle - 1}")
+    begin = len(w.lines)
     for i, layer in enumerate(layers):
         w.emit(f";LAYER:{i}")
         w.emit(f"G1 Z{layer.z:.3f} F600")
         if i == 1:
             w.emit("M106 S255 ; part cooling fan on from the second layer")
+            w.fan = True
         marked = None
-        for group in layer_groups(layer, process, i == 0, (edits or {}).get(i)):
-            ordered, _ = order_group(group, w.pos, process.quality.seam_position)
-            for points, kind, width, speed, e in ordered:
-                if (kind, width) != marked:  # preview markers like OrcaSlicer / Cura (see read_gcode)
-                    w.emit(f";TYPE:{kind}")
-                    w.emit(f";WIDTH:{width:.3f}")
-                    marked = (kind, width)
-                w.extrude_path(points, width, layer.height, speed, (e or {}).get("flow", FLOW.get(kind, 1.0)))
+        for nozzle, groups in steps[i]:
+            if nozzle != w.nozzle:
+                purge = next((wire for wire, n, is_purge in layer.tower if is_purge and n == nozzle), None)
+                w.change(nozzle, layer.z, wire_points(purge)[0] if purge is not None else None)
+            for group in groups:
+                ordered, _ = order_group(group, w.pos, process.quality.seam_position)
+                for points, kind, width, speed, e in ordered:
+                    if (kind, width) != marked:  # preview markers like OrcaSlicer / Cura (see read_gcode)
+                        w.emit(f";TYPE:{kind}")
+                        w.emit(f";WIDTH:{width:.3f}")
+                        marked = (kind, width)
+                    w.extrude_path(points, width, layer.height, speed, (e or {}).get("flow", FLOW.get(kind, 1.0)))
+    w.plan_heat(begin)
     w.emit(printer.end_gcode.rstrip())
-    return "\n".join(w.lines) + "\n"
+    header = _header(w, layers, printer, filaments) if len(printer.nozzles) > 1 else []
+    return "\n".join(header + w.lines) + "\n"
+
+
+def _header(w, layers, printer, filaments):
+    """File header like Flashforge's slicer writes it: which nozzles are used, with filament, color and amount.
+    Whether the printer needs it is not known."""
+    every = range(1, len(printer.nozzles) + 1)
+    used = [n for n in every if w.used.get(n)]
+    length = {n: w.used.get(n, 0.0) for n in every}
+    volume = {n: length[n] * math.pi * filaments[n - 1].filament_diameter ** 2 / 4 / 1000 for n in every}  # cm³
+    grams = {n: volume[n] * filaments[n - 1].density for n in every}
+    minutes, seconds = divmod(round(w.clock), 60)
+
+    def row(values):
+        return ", ".join(f"{v:.2f}" for v in values)
+
+    lines = ["; HEADER_BLOCK_START", f"; total layer number: {len(layers)}",
+             "; filament_density: " + ",".join(f"{filaments[n - 1].density:g}" for n in every),
+             "; filament_diameter: " + ",".join(f"{filaments[n - 1].filament_diameter:g}" for n in every),
+             f"; max_z_height: {max((layer.z for layer in layers), default=0):.2f}",
+             "; filament: " + ",".join(map(str, used)), "; HEADER_BLOCK_END", "",
+             "; filament used [mm] = " + row(length.values()), "; filament used [cm3] = " + row(volume.values()),
+             "; filament used [g] = " + row(grams.values())]
+    lines += [f'; <filament id="{n}" tray_info_idx="" type="{filaments[n - 1].type}" color="{printer.nozzles[n - 1].color}"'
+              f' used_m="{length[n] / 1000:.2f}" used_g="{grams[n]:.2f}" />' for n in used]
+    return lines + [f"; total filament used [g] = {sum(grams.values()):.2f}", f"; total filament change = {len(w.changes)}",
+                    f"; total layers count = {len(layers)}",
+                    f"; estimated printing time (normal mode) = {minutes}m {seconds}s", ""]
 
 
 def read_gcode(text):

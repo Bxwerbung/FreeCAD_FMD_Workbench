@@ -4,6 +4,7 @@ import FreeCAD
 import FreeCADGui as Gui
 
 import FDMJob
+import FDMSlicer
 from FDMi18n import tr
 
 ICON_PATH = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "MeineWerkbank", "icon.png")
@@ -250,25 +251,38 @@ class FDMNozzleCommand:
         nozzle_menu(selected_models()).exec(QtGui.QCursor.pos())
 
 
-def _nozzle_problem(plate, printer, export=False):
-    """Why plate cannot be sliced (or exported) with the nozzles its models have; None if it can."""
+def _nozzle_problem(plate, printer):
+    """Why plate cannot be sliced with the nozzles its models have; None if it can."""
     links = FDMJob.plate_links(plate)
     missing = [o.Label for o in links if not 1 <= FDMJob.nozzle(o) <= len(printer.nozzles)]
     if missing:
         return tr("msg.nozzle_missing", models=", ".join(missing), printer=printer.name, count=len(printer.nozzles))
-    # shortcut: the G-code has no tool changes yet (docs/plans/G_nozzle_per_body.md, steps 3 and 4)
-    if export and any(FDMJob.nozzle(o) != 1 for o in links):
-        return tr("msg.nozzle_export")
     return None
 
 
-def _blocked(plate, printer, export=False):
+def _warn(text):
+    from PySide import QtWidgets
+    QtWidgets.QMessageBox.warning(Gui.getMainWindow(), "FDM", text)
+
+
+def _blocked(plate, printer):
     """Tell the user about a _nozzle_problem; True if there is one."""
-    problem = _nozzle_problem(plate, printer, export)
+    problem = _nozzle_problem(plate, printer)
     if problem is not None:
-        from PySide import QtWidgets
-        QtWidgets.QMessageBox.warning(Gui.getMainWindow(), "FDM", problem)
+        _warn(problem)
     return problem is not None
+
+
+BED_TOLERANCE = 10.0  # °C the bed temperatures of the filaments on one plate may differ without a warning
+
+
+def _bed_warning(plate, filaments):
+    """Text when the filaments used on plate want clearly different bed temperatures, else None."""
+    used = [filaments[n - 1] for n in sorted({FDMJob.nozzle(o) for o in FDMJob.plate_links(plate)})]
+    beds = {f"{f.name} ({f.firstlayer_headbed_tmp:.0f} °C)": f.firstlayer_headbed_tmp for f in used}
+    if not beds or max(beds.values()) - min(beds.values()) <= BED_TOLERANCE:
+        return None
+    return tr("msg.bed_temps", filaments=", ".join(beds), bed=f"{max(beds.values()):.0f}")
 
 
 class _ColorObserver:
@@ -348,7 +362,11 @@ class FDMSliceCommand:
             return
         start = time.time()
         FDMPipeline.invalidate(plate)
-        FDMPipeline.run(plate, "gcode", _slice_settings())
+        try:
+            FDMPipeline.run(plate, "gcode", _slice_settings())
+        except FDMSlicer.SliceError as e:
+            _warn(str(e))
+            return
         _sliced(plate, "gcode", start)
 
 
@@ -379,7 +397,12 @@ class FDMNextStageCommand:
         if _blocked(plate, _printer()):
             return
         start = time.time()
-        _sliced(plate, FDMPipeline.next_stage(plate, _slice_settings()), start)
+        try:
+            stage = FDMPipeline.next_stage(plate, _slice_settings())
+        except FDMSlicer.SliceError as e:
+            _warn(str(e))
+            return
+        _sliced(plate, stage, start)
 
 
 def _printer():
@@ -390,16 +413,15 @@ def _printer():
 
 
 def _slice_settings():
-    """(printer, process, filament) as chosen in the panels."""
+    """(printer, process, filaments) as chosen in the panels; filaments: the one loaded in each nozzle."""
     import fdm_models
     import FDMPanel
     printer = _printer()
     process = fdm_models.load_processes()[FDMPanel.selected_index("process")]
     filaments = fdm_models.load_filaments()
-    # shortcut: everything prints with the first nozzle until models have their own (docs/plans/G_nozzle_per_body.md)
-    wanted = printer.nozzles[0].loaded_filament if printer.nozzles else ""
-    filament = next((f for f in filaments if f.name == wanted), filaments[0] if filaments else fdm_models.Filament())
-    return printer, process, filament
+    default = filaments[0] if filaments else fdm_models.Filament()
+    return printer, process, [next((f for f in filaments if f.name == n.loaded_filament), default)
+                              for n in printer.nozzles]
 
 
 # --- toolbar: stage view and auto/manual mode ---
@@ -564,12 +586,16 @@ def show_stage_view():
         FDMSliders.hide()
         return
     plate = _plate()
-    printer, process, filament = _slice_settings()
+    printer, process, filaments = _slice_settings()
     problem = _nozzle_problem(plate, printer)
     if problem is not None:
         FreeCAD.Console.PrintWarning("FDM: " + problem + "\n")
     elif setting("Mode") == "auto":
-        FDMPipeline.run(plate, VIEW_STAGES[name], (printer, process, filament))
+        try:
+            FDMPipeline.run(plate, VIEW_STAGES[name], (printer, process, filaments))
+        except FDMSlicer.SliceError as e:  # shows what is there up to the stage that failed
+            problem = str(e)
+            FreeCAD.Console.PrintWarning("FDM: " + problem + "\n")
     # manual mode: the latest stage computed so far (sliced view with only walls, ...); G-code only when done
     stage = VIEW_STAGES[name] if name == "gcode" else FDMPipeline.last_done(plate, VIEW_STAGES[name])
     result = FDMPipeline.results.get(plate.Name, {}).get(stage)
@@ -597,13 +623,21 @@ class FDMExportGcodeCommand:
         import FDMPipeline
         job = FDMJob.get_job(FreeCAD.ActiveDocument)
         plate = FDMJob.target_plate(job, Gui.Selection.getSelection(), active_plate())
-        if _blocked(plate, _printer(), export=True):
+        settings = _slice_settings()
+        if _blocked(plate, settings[0]):
             return
+        bed = _bed_warning(plate, settings[2])
+        if bed is not None:
+            _warn(bed)
         path, _ = QtGui.QFileDialog.getSaveFileName(Gui.getMainWindow(), tr("cmd.gcode.menu"),
                                                     plate.Label + ".gcode", "G-code (*.gcode)")
         if not path:
             return
-        gcode = FDMPipeline.run(plate, "gcode", _slice_settings())  # reuses the stages already computed
+        try:
+            gcode = FDMPipeline.run(plate, "gcode", settings)  # reuses the stages already computed
+        except FDMSlicer.SliceError as e:
+            _warn(str(e))
+            return
         layers = FDMPipeline.results[plate.Name]["layers"]
         with open(path, "w", encoding="ascii") as f:
             f.write(gcode)
